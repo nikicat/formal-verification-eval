@@ -14,7 +14,7 @@ jobs:
     name: Rust tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: cargo test --locked
       - run: cargo test --locked
         working-directory: demo
@@ -28,11 +28,11 @@ jobs:
     outputs:
       aeneas-rev: ${{ steps.rev.outputs.aeneas }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: rev
         run: echo "aeneas=$(jq -r '.packages[] | select(.name=="aeneas") | .rev' lean/lake-manifest.json)" >> "$GITHUB_OUTPUT"
       - id: cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/tools
           key: tools-${{ runner.os }}-${{ steps.rev.outputs.aeneas }}-v1
@@ -47,7 +47,7 @@ jobs:
           ln -s ~/charon ~/aeneas/charon
           # Only the host target is needed; the pinned toolchain lists eight.
           sed -i '/^targets = \[/,/^\]/d' ~/charon/rust-toolchain
-      - uses: ocaml/setup-ocaml@v3
+      - uses: ocaml/setup-ocaml@ff66428f72b64472e749b22e0ad4dded4b2ddca6 # v3.9.1
         if: steps.cache.outputs.cache-hit != 'true'
         with:
           ocaml-compiler: "5.3"
@@ -67,7 +67,7 @@ jobs:
           mv ~/tools/main.exe ~/tools/aeneas
           strip ~/tools/*
           ls -la ~/tools
-      - uses: actions/cache/save@v4
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: steps.cache.outputs.cache-hit != 'true'
         with:
           path: ~/tools
@@ -81,8 +81,8 @@ jobs:
       CHARON: /home/runner/tools/charon
       AENEAS: /home/runner/tools/aeneas
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/cache/restore@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/tools
           key: tools-${{ runner.os }}-${{ needs.tools.outputs.aeneas-rev }}-v1
@@ -98,7 +98,7 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
       # Lake's packages, with the Aeneas library built, minus Mathlib's build
       # output: `lake exe cache get` downloads that, and it is too big to cache.
-      - uses: actions/cache@v4
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             lean/.lake/packages

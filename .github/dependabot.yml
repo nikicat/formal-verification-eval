@@ -1,0 +1,11 @@
+version: 2
+updates:
+  # Bumps the commit-pinned actions in .github/workflows, keeping the
+  # version comment next to each SHA in step.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
