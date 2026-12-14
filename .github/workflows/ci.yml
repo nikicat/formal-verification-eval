@@ -42,6 +42,22 @@ jobs:
       - name: Demo still finds the known bugs
         run: make verus-demo-check
 
+  # The same functions in Go (go/sorted), plus a mutex-shared sorted set,
+  # verified with Gobra; go/demo has the original bugs and a racy insert.
+  gobra:
+    name: Gobra verification (Go)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.mod
+      - name: Go tests and proofs (pulls the Gobra image)
+        run: make gobra
+      - name: Demo still finds the known bugs
+        run: make gobra-demo-check
+
   verify:
     name: Lean verification (Aeneas)
     runs-on: ubuntu-latest

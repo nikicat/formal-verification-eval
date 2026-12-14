@@ -17,7 +17,8 @@ shows the exact fact that is no longer true.
 
 The same functions and specs are also verified with
 [Verus](https://github.com/verus-lang/verus), an SMT-based Rust verifier, for
-comparison: see [Aeneas vs Verus](#aeneas-vs-verus).
+comparison: see [Aeneas vs Verus](#aeneas-vs-verus). And in Go, with
+[Gobra](https://github.com/viperproject/gobra): see [Go: Gobra](#go-gobra).
 
 ## The pipeline
 
@@ -199,6 +200,69 @@ specs in ordinary mathematics, or connecting the code to a formalization
 that already exists in Lean (as SymCrypt does with its cryptographic
 standards).
 
+## Go: Gobra
+
+`go/sorted` has the same functions in Go, with the same specs, plus
+`SortedSet`: a sorted slice shared between goroutines behind a
+`sync.Mutex` whose lock invariant says "sorted". They are verified with
+[Gobra](https://github.com/viperproject/gobra) (ETH Zurich), an SMT-based
+verifier for Go built on [Viper](https://www.pm.inf.ethz.ch/research/viper.html).
+Specs are comments (`// @ requires …`), so `go build`, `go vet` and
+`go test -race` see ordinary Go. Gobra runs with `--overflow`: every
+operation on machine integers is checked.
+
+`go/demo` has the original buggy code and the racy insert. `make gobra-demo`:
+
+| Bug | Gobra |
+|---|---|
+| `hi - lo + 1` overflows | `Expression lo + (hi-lo+1)/2 might cause integer overflow` |
+| `mid * mid` overflows | `Expression mid*mid <= n might cause integer overflow` |
+| `hi` starts at `len - 1`, empty slice | `Loop invariant might not be established. Assertion lo <= hi` |
+| `hi` starts at `len - 1` | `Loop invariant might not be established. Assertion x <= a[i]` |
+| insert with a stale position | `Fold might fail. Assertion s.data[i] <= s.data[j]` (the lock invariant, at the second `Unlock`) |
+
+On an empty slice, the Rust bug is an underflow panic. In Go, `len(a) - 1`
+is `-1`, since `len` is a signed `int`, and the loop happens to return the
+right answer. Gobra still rejects the code, because the loop invariant is
+false at entry. `go run ./demo/race` (in `go/`) reproduces the race, which
+`go test -race` cannot catch: every access holds the lock, so there is no
+data race, only a logic one.
+
+**What it took.** About 130 lines of annotations, more than Verus's 45. Go
+has no ownership types, so every function says which memory it may read
+or write: `acc(a, 1/4)`, a fractional permission. Gobra v26.09 also needed
+workarounds for its own bugs and gaps, each noted in the code:
+
+- A quantifier inside a ghost pure function crashes it under `--overflow`,
+  so "sorted" is written out in every contract instead of being a
+  predicate.
+- It does not assume that a `uint32` is `>= 0`, or that `len(s)` fits in an
+  `int` ([gobra#1028](https://github.com/viperproject/gobra/issues/1028),
+  [#192](https://github.com/viperproject/gobra/issues/192)). Contracts state
+  both.
+- `append` crashes it under `--overflow`
+  ([#1132](https://github.com/viperproject/gobra/issues/1132)), so
+  `InsertSorted` builds a new slice with `make` and loops, and returns it.
+- The overflow check ignores short-circuiting
+  ([#816](https://github.com/viperproject/gobra/issues/816)):
+  `mid == 0 || a[mid-1] < x` is reported as reading `a[-1]`.
+- The default backend (Silicon) times out on `Isqrt`'s nonlinear
+  arithmetic, even on a lemma that is only transitivity over products. The
+  Carbon backend (Boogie) proves the same lemmas in seconds, so `make gobra`
+  uses it. The arithmetic is split into small ghost lemmas, e.g.
+  `x <= y ⇒ x*z <= y*z` by induction.
+- Permissions are easy to get subtly wrong. If `InsertSorted` hands *all*
+  of its permission to `LowerBound`, everything `LowerBound` proved about
+  the slice is forgotten on return, because without permission the slice
+  may have changed. Callees take a quarter.
+
+**Verus vs Gobra.** They work the same way: annotations on real code, and
+an SMT solver. Verus gets aliasing facts for free from Rust's borrow
+checker, has a larger community, and here verified everything on the first
+run. Gobra keeps the code plain Go and has been used on production
+concurrent code ([VerifiedSCION](https://verified-scion.github.io)), but on
+this sample it was much less polished.
+
 ## Layout
 
 ```
@@ -215,7 +279,12 @@ verus/lib.rs                     the same functions and specs, verified with Ver
 verus/concurrent.rs              threads sharing the sorted Vec behind a lock with an invariant
 verus/demo.rs                    the original buggy code under the Verus specs, and a racy insert
 verus/verus-version              the Verus release used locally and in CI
-.github/workflows/ci.yml         CI: tests, freshness of the generated Lean, proofs (Lean and Verus), demos
+go/sorted/sorted.go              the same functions in Go, with Gobra specs and lemmas
+go/sorted/concurrent.go          SortedSet: a sorted slice behind a mutex with a lock invariant
+go/sorted/sorted_test.go         Go tests (run with -race)
+go/demo/demo.go                  the original buggy code in Go, and a racy insert
+go/demo/race/main.go             the race, reproduced with goroutines
+.github/workflows/ci.yml         CI: tests, freshness of the generated Lean, proofs (Lean, Verus, Gobra), demos
 ```
 
 The generated files are checked in. After a change to the Rust code, run
@@ -271,14 +340,19 @@ cd - && make verus
 
 `make verus` looks for it there; set `VERUS` to point elsewhere.
 
+Gobra needs only Docker (or `make gobra CONTAINER=podman`): the Makefile
+runs its container image, pinned by digest, and Go for the tests.
+
 ## CI
 
-`.github/workflows/ci.yml` runs three jobs:
+`.github/workflows/ci.yml` runs four jobs:
 
 - **Rust tests**: `cargo test` for both crates.
 - **Verus verification**: downloads the Verus release in
   `verus/verus-version` and its Rust toolchain, then `make verus` and
   `make verus-demo-check`.
+- **Gobra verification (Go)**: `make gobra` (`go vet`, `go test -race`,
+  Gobra on `go/sorted`) and `make gobra-demo-check`.
 - **Lean verification (Aeneas)**:
   - downloads `aeneas`, `charon` and `charon-driver` from the Aeneas nightly
     release built from the pinned commit (nothing is compiled), and installs
