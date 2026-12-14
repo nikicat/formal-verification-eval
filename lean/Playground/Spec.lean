@@ -111,12 +111,14 @@ theorem lower_bound_loop.spec (a : Slice U32) (x : U32) (hs : Sorted a.val) (lo 
     simp only [lower_bound_inv, IsLowerBound, Sorted, ← getElem!_pos] at *
     split_conjs
   -- …and close every part the same way: arithmetic, or sortedness applied
-  -- at `mid`. The proof does not follow the branches of the code, so a
-  -- change to the code fails here only on a part that is no longer true.
+  -- at `mid` (or at `mid - 1`, for the early exit on the first copy of `x`).
+  -- The proof does not follow the branches of the code, so a change to the
+  -- code fails here only on a part that is no longer true.
   all_goals first
     | scalar_tac
     | grind
     | (intro i hi; have := hs i mid.val; grind)
+    | (intro i hi; have := hs i (mid.val - 1); grind)
     | fail "lower_bound: no proof for this part of the loop invariant"
 
 theorem lower_bound.spec (a : Slice U32) (x : U32) (hs : Sorted a.val) :
