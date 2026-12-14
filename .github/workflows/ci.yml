@@ -55,7 +55,11 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
           opam install ~/aeneas/src ~/charon --deps-only -y
-          make -C ~/charon build-charon-rust
+          # What charon's `make build-charon-rust` runs, minus its `cargo fmt`
+          # (no rustfmt here) and the debug info (stripped below anyway).
+          cd ~/charon/charon
+          git submodule update --init --recursive
+          cargo build --release
       - name: Build Aeneas
         if: steps.cache.outputs.cache-hit != 'true'
         run: cd ~/aeneas/src && opam exec -- dune build
@@ -63,7 +67,7 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
           mkdir -p ~/tools
-          cp ~/charon/bin/charon ~/charon/bin/charon-driver ~/aeneas/src/_build/default/main.exe ~/tools/
+          cp ~/charon/charon/target/release/{charon,charon-driver} ~/aeneas/src/_build/default/main.exe ~/tools/
           mv ~/tools/main.exe ~/tools/aeneas
           strip ~/tools/*
           ls -la ~/tools
