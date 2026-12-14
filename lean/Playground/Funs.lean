@@ -59,7 +59,7 @@ def isqrt (n : Std.U32) : Result Std.U32 := do
   isqrt_loop n 0#u32 n
 
 /-- [playground::lower_bound]: loop body 0:
-    Source: 'src/lib.rs', lines 35:4-42:5
+    Source: 'src/lib.rs', lines 35:4-49:1
     Visibility: public -/
 @[rust_loop_body]
 def lower_bound_loop.body
@@ -71,15 +71,18 @@ def lower_bound_loop.body
     let i ← hi - lo
     let i1 ← i / 2#usize
     let mid ← lo + i1
-    let i2 ← Slice.index_usize a mid
-    if i2 < x
-    then let lo1 ← mid + 1#usize
-         ok (cont (lo1, hi))
-    else ok (cont (lo, mid))
+    let v ← Slice.index_usize a mid
+    if v = x
+    then ok (done mid)
+    else
+      if v < x
+      then let lo1 ← mid + 1#usize
+           ok (cont (lo1, hi))
+      else ok (cont (lo, mid))
   else ok (done lo)
 
 /-- [playground::lower_bound]: loop 0:
-    Source: 'src/lib.rs', lines 35:4-42:5
+    Source: 'src/lib.rs', lines 35:4-49:1
     Visibility: public -/
 @[rust_loop]
 def lower_bound_loop
@@ -91,14 +94,14 @@ def lower_bound_loop
     (lo, hi)
 
 /-- [playground::lower_bound]:
-    Source: 'src/lib.rs', lines 32:0-44:1
+    Source: 'src/lib.rs', lines 32:0-49:1
     Visibility: public -/
 def lower_bound (a : Slice Std.U32) (x : Std.U32) : Result Std.Usize := do
   let hi := Slice.len a
   lower_bound_loop a x 0#usize hi
 
 /-- [playground::insert_sorted]: loop body 0:
-    Source: 'src/lib.rs', lines 56:4-59:5
+    Source: 'src/lib.rs', lines 61:4-64:5
     Visibility: public -/
 @[rust_loop_body]
 def insert_sorted_loop.body
@@ -119,7 +122,7 @@ def insert_sorted_loop.body
   else ok (done v)
 
 /-- [playground::insert_sorted]: loop 0:
-    Source: 'src/lib.rs', lines 56:4-59:5
+    Source: 'src/lib.rs', lines 61:4-64:5
     Visibility: public -/
 @[rust_loop]
 def insert_sorted_loop
@@ -131,7 +134,7 @@ def insert_sorted_loop
     (v, i)
 
 /-- [playground::insert_sorted]:
-    Source: 'src/lib.rs', lines 52:0-61:1
+    Source: 'src/lib.rs', lines 57:0-66:1
     Visibility: public -/
 def insert_sorted
   (v : alloc.vec.Vec Std.U32) (x : Std.U32) :

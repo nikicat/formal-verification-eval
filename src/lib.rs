@@ -34,7 +34,12 @@ pub fn lower_bound(a: &[u32], x: u32) -> usize {
     let mut hi: usize = a.len();
     while lo < hi {
         let mid = lo + (hi - lo) / 2;
-        if a[mid] < x {
+        let v = a[mid];
+        if v == x {
+            // Exact hit: nothing left to narrow down.
+            return mid;
+        }
+        if v < x {
             lo = mid + 1;
         } else {
             hi = mid;
@@ -93,6 +98,17 @@ mod tests {
     fn lower_bound_edges() {
         assert_eq!(lower_bound(&[1, 3, 5], 9), 3);
         assert_eq!(lower_bound(&[], 1), 0);
+    }
+
+    #[test]
+    fn lower_bound_exact_hits() {
+        let a: Vec<u32> = (0..1000).map(|i| i * 2).collect();
+        for (i, &x) in a.iter().enumerate() {
+            assert_eq!(lower_bound(&a, x), i);
+        }
+        // Misses still land on the insertion point.
+        assert_eq!(lower_bound(&a, 7), 4);
+        assert_eq!(lower_bound(&a, 5000), 1000);
     }
 
     #[test]
