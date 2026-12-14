@@ -15,6 +15,10 @@ CI checks the proofs on every pull request, next to the unit tests. A change
 that passes the tests but breaks a proof fails the build, and the error
 shows the exact fact that is no longer true.
 
+The same functions and specs are also verified with
+[Verus](https://github.com/verus-lang/verus), an SMT-based Rust verifier, for
+comparison: see [Aeneas vs Verus](#aeneas-vs-verus).
+
 ## The pipeline
 
 ```
@@ -116,18 +120,102 @@ known at that point. If the goal does not follow from them, try to build an
 input that satisfies the hypotheses and breaks the goal. That input is your
 counterexample.
 
+## Aeneas vs Verus
+
+`verus/lib.rs` has the same three functions and the same specs, verified
+with Verus. `verus/demo.rs` has the original buggy code under those specs.
+Both run in CI as their own job, next to the Lean one.
+
+**How they differ.** Aeneas reads the unmodified crate, translates it into
+Lean, and you prove the specs in separate files with tactics. Verus checks
+Rust written inside `verus! { … }`: specs (`requires`/`ensures`), loop
+invariants and proof hints are annotations on the code, and Z3 proves them.
+Here the Verus version is a copy of `src/lib.rs`. In a project using Verus
+you would annotate the crate itself; nothing here checks that the copy stays
+in sync with `src/lib.rs`.
+
+**Same bugs, found by both.** `make verus-demo`:
+
+| Bug | Lean (Aeneas): unprovable goal | Verus |
+|---|---|---|
+| `hi - lo + 1` overflows | `⊢ ↑i + ↑1#u32 ≤ U32.max` | `possible arithmetic underflow/overflow` at `hi - lo + 1` |
+| `mid * mid` overflows | `⊢ ↑mid * ↑mid ≤ U32.max` | the same, at `mid * mid` |
+| `a.len() - 1` underflows | `⊢ ↑1#usize ≤ ↑a.len` | the same, at `a.len() - 1` |
+| `hi` starts at `len - 1` | `⊢ ↑x ≤ ↑(↑a)[i]!` | `invariant not satisfied before loop` |
+
+The early exit from PR #1 (return on any exact match) fails in both too.
+Lean reports `⊢ ∀ i < ↑mid, ↑(↑a)[i]! < ↑x`. Verus reports
+`postcondition not satisfied … at this exit: return mid`, and with
+`--expand-errors` marks the same conjunct, `forall i < r ==> s[i] < x`, as
+the one that fails.
+
+**Concurrency: only Verus.** Aeneas translates sequential, safe Rust; it
+has no model of threads or locks. `verus/concurrent.rs` shares one sorted
+`Vec` between threads behind `vstd::rwlock::RwLock`, whose lock carries an
+invariant: the vector is sorted (and below a size cap). Verus checks the
+invariant at every `release_write` and assumes it at every acquire, so
+`concurrent_inserts`, which spawns a thread per element, is proved to return
+a sorted vector, whatever the interleaving.
+
+`verus/demo.rs` has the bug that sample was written to catch:
+`insert_shared_racy` runs the binary search under the read lock, so readers
+are not blocked, and takes the write lock only to insert. Another thread
+can insert in between, and the position is stale. Verus rejects it at
+`handle.release_write(v)`: `precondition not satisfied`, the lock invariant
+`inv(v)`. Tests can miss it: it needs a writer to slip in between the two
+locks. `demo/examples/race.rs` is the same code with `std::sync::RwLock`, run
+under contention until it happens (on 8 threads, usually in the first
+round):
+
+```
+$ cd demo && cargo run --release --example race
+round 1: unsorted at index 201: 523 > 498 (len 400)
+```
+
+What the lock invariant cannot say: that every insert lands, or what the
+result contains. That is a property of all the threads together, and needs
+ghost state they share (`vstd::tokens`, or Verus's state machines).
+
+**Effort**, measured on this repo:
+
+| | Aeneas + Lean | Verus |
+|---|---|---|
+| Specs and proofs | `lean/Playground/Spec.lean`: 232 non-blank lines (specs, invariants, proofs, list lemmas) | about 45 lines of annotations in `verus/lib.rs` |
+| Proof work | many iterations: tactics, list lemmas, model quirks (`deref`, `Vec::set`) | passed on the first run, after one syntax fix (`final(v)` for `&mut` results) |
+| Checking time | about 3 s for the proofs (Mathlib and the Aeneas library prebuilt) | about 1 s |
+| Messages point at | Lean goals about the generated code | lines of the Rust source |
+
+**What each one trusts.** Lean's kernel checks every proof step, but the
+translation from Rust (Charon, Aeneas) and Aeneas's models of the standard
+library are trusted. Verus checks the code it compiles, with no separate
+translation, but trusts Verus itself, Z3, and `vstd`'s specs of the standard
+library. SMT proofs can also break in ways that are hard to debug when a
+change makes Z3 slower or makes it miss a quantifier instance; Lean proofs
+fail at a specific step.
+
+**When to pick which.** Verus, for fast, mostly automatic proofs written
+next to the code. Aeneas, for proofs in Lean: reusing Mathlib, stating
+specs in ordinary mathematics, or connecting the code to a formalization
+that already exists in Lean (as SymCrypt does with its cryptographic
+standards).
+
 ## Layout
 
 ```
 src/lib.rs                       the verified crate (with regression tests from the counterexamples)
 demo/src/lib.rs                  the original, buggy crate
 demo/examples/counterexamples.rs the bugs, run against the buggy crate
+demo/examples/race.rs            the race of verus/demo.rs, reproduced with std threads
 scripts/extract.sh               Charon + Aeneas for one crate
 lean/Playground/{Types,Funs}.lean   generated: do not edit
 lean/Playground/Spec.lean        specs and proofs
 lean/PlaygroundBuggy/…           generated from demo/, plus the failing proof attempt
 lean/CheckAxioms.lean            the axiom check run by `make verify`
-.github/workflows/ci.yml         CI: tests, freshness of the generated Lean, proofs, demo
+verus/lib.rs                     the same functions and specs, verified with Verus
+verus/concurrent.rs              threads sharing the sorted Vec behind a lock with an invariant
+verus/demo.rs                    the original buggy code under the Verus specs, and a racy insert
+verus/verus-version              the Verus release used locally and in CI
+.github/workflows/ci.yml         CI: tests, freshness of the generated Lean, proofs (Lean and Verus), demos
 ```
 
 The generated files are checked in. After a change to the Rust code, run
@@ -170,12 +258,28 @@ make all
 `scripts/extract.sh` looks for the binaries in `~/src/charon/bin` and
 `~/src/aeneas/bin`; set `CHARON` and `AENEAS` to point elsewhere.
 
+Verus is one download, plus the Rust toolchain its `version.json` names:
+
+```sh
+v=$(cat verus/verus-version)
+mkdir -p ~/.local/share/verus/$v && cd ~/.local/share/verus/$v
+gh release download "release/$v" -R verus-lang/verus -p "verus-$v-x86-linux.zip"
+unzip verus-$v-x86-linux.zip
+rustup toolchain install "$(jq -r .verus.toolchain verus-x86-linux/version.json | cut -d' ' -f1)"
+cd - && make verus
+```
+
+`make verus` looks for it there; set `VERUS` to point elsewhere.
+
 ## CI
 
-`.github/workflows/ci.yml` runs two jobs:
+`.github/workflows/ci.yml` runs three jobs:
 
 - **Rust tests**: `cargo test` for both crates.
-- **Formal verification**:
+- **Verus verification**: downloads the Verus release in
+  `verus/verus-version` and its Rust toolchain, then `make verus` and
+  `make verus-demo-check`.
+- **Lean verification (Aeneas)**:
   - downloads `aeneas`, `charon` and `charon-driver` from the Aeneas nightly
     release built from the pinned commit (nothing is compiled), and installs
     the nightly Rust toolchain `charon-driver` loads;
