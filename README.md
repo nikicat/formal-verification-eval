@@ -149,6 +149,33 @@ Lean reports `⊢ ∀ i < ↑mid, ↑(↑a)[i]! < ↑x`. Verus reports
 `--expand-errors` marks the same conjunct, `forall i < r ==> s[i] < x`, as
 the one that fails.
 
+**Concurrency: only Verus.** Aeneas translates sequential, safe Rust; it
+has no model of threads or locks. `verus/concurrent.rs` shares one sorted
+`Vec` between threads behind `vstd::rwlock::RwLock`, whose lock carries an
+invariant: the vector is sorted (and below a size cap). Verus checks the
+invariant at every `release_write` and assumes it at every acquire, so
+`concurrent_inserts`, which spawns a thread per element, is proved to return
+a sorted vector, whatever the interleaving.
+
+`verus/demo.rs` has the bug that sample was written to catch:
+`insert_shared_racy` runs the binary search under the read lock, so readers
+are not blocked, and takes the write lock only to insert. Another thread
+can insert in between, and the position is stale. Verus rejects it at
+`handle.release_write(v)`: `precondition not satisfied`, the lock invariant
+`inv(v)`. Tests can miss it: it needs a writer to slip in between the two
+locks. `demo/examples/race.rs` is the same code with `std::sync::RwLock`, run
+under contention until it happens (on 8 threads, usually in the first
+round):
+
+```
+$ cd demo && cargo run --release --example race
+round 1: unsorted at index 201: 523 > 498 (len 400)
+```
+
+What the lock invariant cannot say: that every insert lands, or what the
+result contains. That is a property of all the threads together, and needs
+ghost state they share (`vstd::tokens`, or Verus's state machines).
+
 **Effort**, measured on this repo:
 
 | | Aeneas + Lean | Verus |
@@ -178,13 +205,15 @@ standards).
 src/lib.rs                       the verified crate (with regression tests from the counterexamples)
 demo/src/lib.rs                  the original, buggy crate
 demo/examples/counterexamples.rs the bugs, run against the buggy crate
+demo/examples/race.rs            the race of verus/demo.rs, reproduced with std threads
 scripts/extract.sh               Charon + Aeneas for one crate
 lean/Playground/{Types,Funs}.lean   generated: do not edit
 lean/Playground/Spec.lean        specs and proofs
 lean/PlaygroundBuggy/…           generated from demo/, plus the failing proof attempt
 lean/CheckAxioms.lean            the axiom check run by `make verify`
 verus/lib.rs                     the same functions and specs, verified with Verus
-verus/demo.rs                    the original buggy code under the Verus specs
+verus/concurrent.rs              threads sharing the sorted Vec behind a lock with an invariant
+verus/demo.rs                    the original buggy code under the Verus specs, and a racy insert
 verus/verus-version              the Verus release used locally and in CI
 .github/workflows/ci.yml         CI: tests, freshness of the generated Lean, proofs (Lean and Verus), demos
 ```

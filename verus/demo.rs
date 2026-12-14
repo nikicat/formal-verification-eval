@@ -1,7 +1,9 @@
 //! The pre-verification code of `demo/src/lib.rs`, under the same specs as
 //! `verus/lib.rs`. EXPECTED TO FAIL: `make verus-demo` shows one error per
-//! bug, the same four that `lean/PlaygroundBuggy/Spec.lean` finds.
+//! bug: the same four that `lean/PlaygroundBuggy/Spec.lean` finds, plus a
+//! race in `insert_shared_racy`, which has no Aeneas counterpart.
 use vstd::prelude::*;
+use vstd::rwlock::{RwLock, RwLockPredicate};
 
 verus! {
 
@@ -64,6 +66,30 @@ pub fn lower_bound(a: &[u32], x: u32) -> (r: usize)
         }
     }
     lo
+}
+
+/// The shared vector of `verus/concurrent.rs`, with the same lock invariant.
+pub struct SortedVec;
+
+impl RwLockPredicate<Vec<u32>> for SortedVec {
+    open spec fn inv(self, v: Vec<u32>) -> bool {
+        sorted(v@) && v.len() <= 1_000_000
+    }
+}
+
+/// An "optimization" of `insert_shared` in `verus/concurrent.rs`: do the
+/// binary search under a read lock so concurrent readers are not blocked,
+/// and take the write lock only for the insert.
+pub fn insert_shared_racy(lock: &RwLock<Vec<u32>, SortedVec>, x: u32) {
+    let read = lock.acquire_read();
+    let pos = lower_bound(read.borrow().as_slice(), x);
+    read.release_read();
+    // ✗ another thread can insert here: `pos` may no longer be the right place
+    let (mut v, handle) = lock.acquire_write();
+    if pos <= v.len() && v.len() < 1_000_000 {
+        v.insert(pos, x);
+    }
+    handle.release_write(v);
 }
 
 } // verus!

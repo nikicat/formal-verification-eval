@@ -40,6 +40,7 @@ verify:
 demo:
 	-$(LAKE) build PlaygroundBuggy 2>&1 | grep -E -A30 '^error: .*scalar_tac' | grep -E '^error:|^⊢'
 	cd demo && cargo run -q --example counterexamples
+	cd demo && cargo run -q --release --example race
 
 check-fresh: extract
 	@git diff --exit-code -- lean/ || \
@@ -58,10 +59,11 @@ VERUS_ERRORS := ^error: (possible arithmetic|invariant not satisfied|postconditi
 verus:
 	$(VERUS) $(VERUS_FLAGS) verus/lib.rs
 
-# Expected to fail: one error per bug.
+# Expected to fail: one error per bug (the four above, plus a race).
 verus-demo:
 	-$(VERUS) $(VERUS_FLAGS) verus/demo.rs
 
+VERUS_DEMO_BUGS := 5
 verus-demo-check:
 	@n=$$($(VERUS) $(VERUS_FLAGS) verus/demo.rs 2>&1 | grep -c -E '$(VERUS_ERRORS)'); \
-	  echo "verus demo: $$n errors (expected $(DEMO_BUGS))"; test "$$n" -eq $(DEMO_BUGS)
+	  echo "verus demo: $$n errors (expected $(VERUS_DEMO_BUGS))"; test "$$n" -eq $(VERUS_DEMO_BUGS)

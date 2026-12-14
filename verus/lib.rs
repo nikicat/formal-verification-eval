@@ -7,6 +7,8 @@
 //! as in `lean/Playground/Spec.lean`.
 use vstd::prelude::*;
 
+pub mod concurrent;
+
 verus! {
 
 /// `s` is sorted in non-decreasing order.
