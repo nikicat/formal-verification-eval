@@ -144,7 +144,12 @@ from one Aeneas commit, `b89ab1e`.
 # Lean, via elan; the toolchain is picked up from lean/lean-toolchain
 curl https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -sSf | sh
 
-# Aeneas (OCaml 5, via opam) and Charon (Rust nightly, via rustup)
+# Aeneas and Charon. Quickest: the prebuilt binaries from the Aeneas nightly
+# release for the pinned commit, as CI does (see .github/workflows/ci.yml):
+#   gh release download nightly-2026.12.14-b89ab1e -R AeneasVerif/aeneas \
+#     -p aeneas-linux-x86_64.tar.gz
+# then point CHARON and AENEAS at the extracted binaries. Or build them
+# (OCaml 5 via opam, Rust nightly via rustup):
 git clone https://github.com/AeneasVerif/aeneas ~/src/aeneas
 cd ~/src/aeneas && git checkout b89ab1eb38812ae8d668fae9974bbb92ca3eb37f
 git clone https://github.com/AeneasVerif/charon ~/src/charon
@@ -167,19 +172,25 @@ make all
 
 ## CI
 
-`.github/workflows/ci.yml` runs three jobs:
+`.github/workflows/ci.yml` runs two jobs:
 
 - **Rust tests**: `cargo test` for both crates.
-- **Build Charon + Aeneas**: builds both tools at the versions pinned by
-  `lean/lake-manifest.json` and caches the binaries. This takes about 15
-  minutes when the pin changes, and is a cache hit otherwise.
-- **Formal verification**: `make check-fresh` (regenerating the Lean from
-  the Rust must reproduce the checked-in files, so the proofs are about the
-  code as it is), `make verify` (the proofs, plus the axiom check), and
-  `make demo-check` (the buggy crate still fails with its four errors).
+- **Formal verification**:
+  - downloads `aeneas`, `charon` and `charon-driver` from the Aeneas nightly
+    release built from the pinned commit (nothing is compiled), and installs
+    the nightly Rust toolchain `charon-driver` loads;
+  - `make check-fresh`: regenerating the Lean from the Rust must reproduce
+    the checked-in files, so the proofs are about the code as it is;
+  - [`lean-action`](https://github.com/leanprover/lean-action): installs
+    Lean, fetches Mathlib's build cache, and runs `lake build`, which checks
+    the proofs;
+  - `make verify` (no `sorry`, standard axioms only) and `make demo-check`
+    (the buggy crate still fails with its four errors).
 
-To bump Aeneas, change the commit in `lean/lakefile.lean`, run
-`lake update aeneas` in `lean/`, then `make extract verify`.
+To bump Aeneas, pick a commit that has a
+[nightly release](https://github.com/AeneasVerif/aeneas/releases), set it in
+`lean/lakefile.lean`, run `lake update aeneas` in `lean/`, then
+`make extract verify`.
 
 ## Limits
 
