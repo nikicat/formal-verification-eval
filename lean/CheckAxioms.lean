@@ -7,3 +7,6 @@ standard axioms: propext, Classical.choice, Quot.sound. -/
 #print axioms playground.isqrt.spec
 #print axioms playground.lower_bound.spec
 #print axioms playground.insert_sorted.spec
+#print axioms playground.isqrt_spec_unique
+#print axioms playground.IsLowerBound.unique
+#print axioms playground.insert_sorted_post_unique

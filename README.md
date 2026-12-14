@@ -233,9 +233,10 @@ has no ownership types, so every function says which memory it may read
 or write: `acc(a, 1/4)`, a fractional permission. Gobra v26.09 also needed
 workarounds for its own bugs and gaps, each noted in the code:
 
-- A quantifier inside a ghost pure function crashes it under `--overflow`,
-  so "sorted" is written out in every contract instead of being a
-  predicate.
+- A quantifier inside a ghost pure function crashes it under `--overflow`
+  ([gobra#1159](https://github.com/viperproject/gobra/issues/1159), filed
+  from this repo), so "sorted" is written out in every contract instead of
+  being a predicate.
 - It does not assume that a `uint32` is `>= 0`, or that `len(s)` fits in an
   `int` ([gobra#1028](https://github.com/viperproject/gobra/issues/1028),
   [#192](https://github.com/viperproject/gobra/issues/192)). Contracts state
@@ -243,14 +244,23 @@ workarounds for its own bugs and gaps, each noted in the code:
 - `append` crashes it under `--overflow`
   ([#1132](https://github.com/viperproject/gobra/issues/1132)), so
   `InsertSorted` builds a new slice with `make` and loops, and returns it.
+  A slice literal such as `[]uint32{1, 3, 5}` crashes it the same way.
 - The overflow check ignores short-circuiting
   ([#816](https://github.com/viperproject/gobra/issues/816)):
   `mid == 0 || a[mid-1] < x` is reported as reading `a[-1]`.
-- The default backend (Silicon) times out on `Isqrt`'s nonlinear
-  arithmetic, even on a lemma that is only transitivity over products. The
-  Carbon backend (Boogie) proves the same lemmas in seconds, so `make gobra`
-  uses it. The arithmetic is split into small ghost lemmas, e.g.
-  `x <= y ⇒ x*z <= y*z` by induction.
+- The default backend (Silicon) times out on `Isqrt`'s arithmetic, even on
+  a lemma that is only transitivity over products. The cause is a
+  regression in Z3: Silicon runs it with the legacy arithmetic solver
+  (`smt.arith.solver 2`). With that solver, Z3 4.8.7 (Gobra v26.02) proves
+  the query in 0.4 s, while Z3 4.16.0 (Gobra v26.09) times out. Z3's
+  current solver (`6`) proves it in 0.1 s
+  ([silicon#1043](https://github.com/viperproject/silicon/issues/1043),
+  filed from this repo). The Carbon backend (Boogie) is unaffected, so
+  `make gobra` uses it. The arithmetic is still split into small ghost
+  lemmas, e.g. `x <= y ⇒ x*z <= y*z` by induction, because Z3 does not
+  find those facts on its own, and does not always prove the same thing
+  twice: without a lemma for `0 <= n/m <= n`, the overflow check of
+  `n/mid` passed in some runs and failed in others.
 - Permissions are easy to get subtly wrong. If `InsertSorted` hands *all*
   of its permission to `LowerBound`, everything `LowerBound` proved about
   the slice is forgotten on return, because without permission the slice
@@ -263,6 +273,41 @@ run. Gobra keeps the code plain Go and has been used on production
 concurrent code ([VerifiedSCION](https://verified-scion.github.io)), but on
 this sample it was much less polished.
 
+## Checking the specs
+
+A proof shows that the code meets its spec, not that the spec says what
+was meant. A spec can be too weak from the start, or an edit can weaken it
+later, and every proof still passes. So each tool also has checks on the
+specs themselves, run in CI with the proofs:
+
+- **Uniqueness.** Each spec allows exactly one answer: at most one `r`
+  has `r² ≤ n < (r+1)²`, at most one index splits a list into `< x` and
+  `≥ x`, and so `insert_sorted`'s postcondition fixes the resulting
+  vector. Any implementation that meets the spec therefore returns the same
+  result as any other. A spec that got looser would break these theorems.
+- **Spec tests.** On concrete inputs, the expected answer meets the spec
+  and wrong answers do not, including the ones the bugs returned:
+  `[3, 3, 3]` with `x = 3` must give `0` (PR #1 returned a later copy), and
+  `[1, 3, 5]` with `x = 9` must give `3` (the off-by-one in `demo/` gave
+  `2`).
+
+| | Uniqueness | Spec tests |
+|---|---|---|
+| Lean | `lean/Playground/SpecChecks.lean`: three theorems, also in the axiom check | `example`s about `Sorted`, `IsLowerBound` and the `insert_sorted` postcondition |
+| Verus | `verus/spec_checks.rs`: three proof functions | `assert`s on `seq![…]` values |
+| Gobra | `go/sorted/spec_checks.go`: two ghost lemmas | calls such as `r := LowerBound(a, 3)` then `assert r == 0`, proved from the contract alone |
+
+Gobra checks a call only against the callee's contract, so its spec tests
+are ordinary Go functions, which `go test` also runs. It has no test for
+`InsertSorted`: using that postcondition means naming the `k` of
+`exists k` (`var k int :| …`), and Gobra timed out on it. The spec tests
+also make `make gobra` slower: about 3 minutes instead of 30 s.
+
+The checks were easy to state in all three tools. Lean needed short proofs,
+mostly case splits. Verus needed only two `nonlinear_arith` hints for
+`isqrt`. Gobra needed its multiplication lemma for `isqrt`, and was slow on
+the spec tests.
+
 ## Layout
 
 ```
@@ -274,13 +319,16 @@ scripts/extract.sh               Charon + Aeneas for one crate
 lean/Playground/{Types,Funs}.lean   generated: do not edit
 lean/Playground/Spec.lean        specs and proofs
 lean/PlaygroundBuggy/…           generated from demo/, plus the failing proof attempt
+lean/Playground/SpecChecks.lean  checks on the specs: uniqueness, spec tests
 lean/CheckAxioms.lean            the axiom check run by `make verify`
 verus/lib.rs                     the same functions and specs, verified with Verus
 verus/concurrent.rs              threads sharing the sorted Vec behind a lock with an invariant
+verus/spec_checks.rs             checks on the Verus specs
 verus/demo.rs                    the original buggy code under the Verus specs, and a racy insert
 verus/verus-version              the Verus release used locally and in CI
 go/sorted/sorted.go              the same functions in Go, with Gobra specs and lemmas
 go/sorted/concurrent.go          SortedSet: a sorted slice behind a mutex with a lock invariant
+go/sorted/spec_checks.go         checks on the Gobra specs
 go/sorted/sorted_test.go         Go tests (run with -race)
 go/demo/demo.go                  the original buggy code in Go, and a racy insert
 go/demo/race/main.go             the race, reproduced with goroutines
@@ -347,7 +395,11 @@ runs its container image, pinned by digest, and Go for the tests.
 
 `.github/workflows/ci.yml` runs four jobs:
 
-- **Rust tests**: `cargo test` for both crates.
+- **Rust tests**: `cargo test` for both crates, and `make check-trusted`:
+  the verified code may not use any of the verifiers' escape hatches
+  (`trusted`/`assume`/`inhale` in Gobra, `external_body`/`assume`/`admit`
+  in Verus, `sorry`/`axiom`/`native_decide` in Lean). Each of these makes a
+  proof pass without checking it.
 - **Verus verification**: downloads the Verus release in
   `verus/verus-version` and its Rust toolchain, then `make verus` and
   `make verus-demo-check`.

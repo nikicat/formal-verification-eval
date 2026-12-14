@@ -19,14 +19,18 @@
 #   make demo-check        the demo still fails, with exactly one error per known bug
 #   make verus-demo-check  the same, for Verus
 #   make gobra-demo-check  the same, for Gobra
+#   make check-trusted     no verifier escape hatches (trusted, assume, sorry…) in verified code
 
 export PATH := $(HOME)/.elan/bin:$(PATH)
 LAKE := cd lean && lake
 
 .PHONY: all test extract verify demo check-fresh demo-check verus verus-demo verus-demo-check \
-  gobra gobra-demo gobra-demo-check
+  gobra gobra-demo gobra-demo-check check-trusted
 
 all: test extract verify
+
+check-trusted:
+	scripts/check-trusted.sh
 
 test:
 	cargo test
@@ -78,8 +82,9 @@ verus-demo-check:
 # digest: v26.09. CONTAINER can be docker or podman.
 CONTAINER ?= docker
 GOBRA_IMAGE := ghcr.io/viperproject/gobra@sha256:5e96431b06c2e6209aa767df9153bb4cf8b2620598598f1d7d3f3a74c09c14f9
-# --backend CARBON: Gobra's default backend (Silicon) times out on Isqrt's
-# nonlinear arithmetic. --noStreamErrors: with Carbon, errors are printed
+# --backend CARBON: Gobra's default backend (Silicon) times out on Isqrt:
+# it forces Z3's legacy arithmetic solver, which regressed in the Z3 4.16.0
+# of v26.09 (see README). --noStreamErrors: with Carbon, errors are printed
 # only at the end.
 GOBRA := $(CONTAINER) run --rm -v $(CURDIR)/go:/work:Z $(GOBRA_IMAGE) \
   --overflow --backend CARBON --noStreamErrors \

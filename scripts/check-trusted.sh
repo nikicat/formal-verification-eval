@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Fails if the verified code uses an escape hatch: something that tells the
+# verifier to accept a fact or a function without checking it. Every tool
+# has some, and each one is a place where a proof can be "green" without
+# proving anything. The demo code (demo/, verus/demo.rs, go/demo/,
+# lean/PlaygroundBuggy/) is not checked: it is expected to fail anyway.
+#
+# Lean is also checked semantically by `make verify` (#print axioms); this
+# is the cheap textual check for all three, run before any tool is set up.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+
+status=0
+check() { # tool, regex, files...
+	local tool=$1 re=$2
+	shift 2
+	if grep -n -H -P "$re" "$@"; then
+		echo "check-trusted: $tool escape hatch above; the proof would not be checked" >&2
+		status=1
+	fi
+}
+
+# Verus: bodies or facts taken on trust.
+check Verus '\bexternal_body\b|\bexternal_fn_specification\b|\bassume_specification\b|verifier::external\b|\bassume\s*\(|\badmit\s*\(|exec_allows_no_decreases' \
+	verus/lib.rs verus/concurrent.rs verus/spec_checks.rs
+
+# Gobra: `trusted` skips a function body; `assume` and `inhale` add facts.
+check Gobra '\btrusted\b|@\s*assume\b|^\s*assume\b|\binhale\b' \
+	$(ls go/sorted/*.go | grep -v '_test\.go$')
+
+# Lean: unproved goals, new axioms, or code swapped in at run time.
+check Lean '\bsorry\b|\badmit\b|^\s*axiom\b|\bnative_decide\b|\bimplemented_by\b|@\[extern' \
+	lean/Playground/Spec.lean lean/Playground/SpecChecks.lean
+
+[ $status -eq 0 ] && echo "check-trusted: no escape hatches in the verified code"
+exit $status

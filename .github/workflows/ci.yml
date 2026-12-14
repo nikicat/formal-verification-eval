@@ -18,6 +18,8 @@ jobs:
       - run: cargo test --locked
       - run: cargo test --locked
         working-directory: demo
+      - name: No verifier escape hatches in verified code
+        run: make check-trusted
 
   # The same three functions and specs, verified with Verus (Z3) instead of
   # Aeneas + Lean: verus/lib.rs, and verus/demo.rs with the original bugs.
