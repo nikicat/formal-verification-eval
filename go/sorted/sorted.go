@@ -15,13 +15,15 @@
 //     fits in an int (gobra#192, gobra#1028): contracts say so.
 //   - append crashes Gobra under --overflow (gobra#1132): InsertAt builds
 //     the result with make and copy loops.
-//   - Z3 times out on the nonlinear arithmetic of Isqrt in Gobra's default
-//     backend; the Carbon backend (Boogie) proves the same lemmas in seconds.
+//   - Gobra's default backend (Silicon) times out on Isqrt's arithmetic:
+//     it runs Z3 with the legacy arithmetic solver (smt.arith.solver 2),
+//     which got far worse at nonlinear facts between Z3 4.8.7 and 4.16.0
+//     (the version in Gobra v26.09). The Carbon backend (Boogie) is fine.
 package sorted
 
 /*@
-// Arithmetic lemmas for Isqrt. Z3 times out when it must find these facts
-// inside the loop, so each is proved on its own, in a small context.
+// Arithmetic lemmas for Isqrt, each proved on its own in a small context:
+// Z3 does not find these facts about products and division by itself.
 
 // Division: q = n/m satisfies q*m <= n < q*m + m.
 ghost

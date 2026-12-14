@@ -246,11 +246,15 @@ workarounds for its own bugs and gaps, each noted in the code:
 - The overflow check ignores short-circuiting
   ([#816](https://github.com/viperproject/gobra/issues/816)):
   `mid == 0 || a[mid-1] < x` is reported as reading `a[-1]`.
-- The default backend (Silicon) times out on `Isqrt`'s nonlinear
-  arithmetic, even on a lemma that is only transitivity over products. The
-  Carbon backend (Boogie) proves the same lemmas in seconds, so `make gobra`
-  uses it. The arithmetic is split into small ghost lemmas, e.g.
-  `x <= y ⇒ x*z <= y*z` by induction.
+- The default backend (Silicon) times out on `Isqrt`'s arithmetic, even on
+  a lemma that is only transitivity over products. The cause is a
+  regression in Z3: Silicon runs it with the legacy arithmetic solver
+  (`smt.arith.solver 2`). With that solver, Z3 4.8.7 (Gobra v26.02) proves
+  the query in 0.4 s, while Z3 4.16.0 (Gobra v26.09) times out. Z3's
+  current solver (`6`) proves it in 0.1 s. The Carbon backend (Boogie) is
+  unaffected, so `make gobra` uses it. The arithmetic is still split into
+  small ghost lemmas, e.g. `x <= y ⇒ x*z <= y*z` by induction, because Z3
+  does not find those facts on its own.
 - Permissions are easy to get subtly wrong. If `InsertSorted` hands *all*
   of its permission to `LowerBound`, everything `LowerBound` proved about
   the slice is forgotten on return, because without permission the slice
@@ -347,7 +351,11 @@ runs its container image, pinned by digest, and Go for the tests.
 
 `.github/workflows/ci.yml` runs four jobs:
 
-- **Rust tests**: `cargo test` for both crates.
+- **Rust tests**: `cargo test` for both crates, and `make check-trusted`:
+  the verified code may not use any of the verifiers' escape hatches
+  (`trusted`/`assume`/`inhale` in Gobra, `external_body`/`assume`/`admit`
+  in Verus, `sorry`/`axiom`/`native_decide` in Lean). Each of these makes a
+  proof pass without checking it.
 - **Verus verification**: downloads the Verus release in
   `verus/verus-version` and its Rust toolchain, then `make verus` and
   `make verus-demo-check`.
