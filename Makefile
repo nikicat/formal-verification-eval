@@ -10,15 +10,21 @@
 #   make verus        verify verus/lib.rs
 #   make verus-demo   verus/demo.rs, the buggy code: expected to fail
 #
+# Gobra (Go), on go/ (see README, "Go: Gobra"):
+#   make gobra        Go tests (with -race), then verify go/sorted
+#   make gobra-demo   go/demo, the buggy code and a racy insert: expected to fail
+#
 # For CI:
 #   make check-fresh       the checked-in generated Lean matches the Rust code
 #   make demo-check        the demo still fails, with exactly one error per known bug
 #   make verus-demo-check  the same, for Verus
+#   make gobra-demo-check  the same, for Gobra
 
 export PATH := $(HOME)/.elan/bin:$(PATH)
 LAKE := cd lean && lake
 
-.PHONY: all test extract verify demo check-fresh demo-check verus verus-demo verus-demo-check
+.PHONY: all test extract verify demo check-fresh demo-check verus verus-demo verus-demo-check \
+  gobra gobra-demo gobra-demo-check
 
 all: test extract verify
 
@@ -67,3 +73,29 @@ VERUS_DEMO_BUGS := 5
 verus-demo-check:
 	@n=$$($(VERUS) $(VERUS_FLAGS) verus/demo.rs 2>&1 | grep -c -E '$(VERUS_ERRORS)'); \
 	  echo "verus demo: $$n errors (expected $(VERUS_DEMO_BUGS))"; test "$$n" -eq $(VERUS_DEMO_BUGS)
+
+# Gobra runs from its container image (it ships no binaries), pinned by
+# digest: v26.09. CONTAINER can be docker or podman.
+CONTAINER ?= docker
+GOBRA_IMAGE := ghcr.io/viperproject/gobra@sha256:5e96431b06c2e6209aa767df9153bb4cf8b2620598598f1d7d3f3a74c09c14f9
+# --backend CARBON: Gobra's default backend (Silicon) times out on Isqrt's
+# nonlinear arithmetic. --noStreamErrors: with Carbon, errors are printed
+# only at the end.
+GOBRA := $(CONTAINER) run --rm -v $(CURDIR)/go:/work:Z $(GOBRA_IMAGE) \
+  --overflow --backend CARBON --noStreamErrors \
+  --projectRoot /work -m github.com/nikicat/rust-lean-playground/go -I /work
+GOBRA_ERRORS := ERROR viper.gobra.Gobra - \t<
+
+gobra:
+	cd go && go vet ./... && go test -race ./...
+	$(GOBRA) -p /work/sorted
+
+# Expected to fail: one error per bug (the four above, plus a race).
+gobra-demo:
+	-$(GOBRA) -p /work/demo 2>&1 | grep -P -A1 '$(GOBRA_ERRORS)'
+	cd go && go run ./demo/race
+
+GOBRA_DEMO_BUGS := 5
+gobra-demo-check:
+	@n=$$($(GOBRA) -p /work/demo 2>&1 | grep -c -P '$(GOBRA_ERRORS)'); \
+	  echo "gobra demo: $$n errors (expected $(GOBRA_DEMO_BUGS))"; test "$$n" -eq $(GOBRA_DEMO_BUGS)
