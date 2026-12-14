@@ -34,6 +34,20 @@ func LemmaDiv(n, m integer) {
 	assert n == (n / m) * m + n % m
 }
 
+// 0 <= n/m <= n, so that n/m fits wherever n does. Without it, Z3
+// sometimes fails to show that `n/mid` in Isqrt cannot overflow.
+ghost
+requires 0 <= n && 0 < m
+ensures 0 <= n / m && n / m <= n
+decreases
+func LemmaDivBounds(n, m integer) {
+	LemmaDiv(n, m)
+	if n/m < 0 {
+		LemmaMulLe(n/m+1, 0, m)
+	}
+	LemmaMulLe(1, m, n/m)
+}
+
 // x <= y implies x*z <= y*z, by induction on z.
 ghost
 requires x <= y && 0 <= z
@@ -101,6 +115,7 @@ func Isqrt(n uint32) (r uint32) {
 	//@ decreases hi - lo
 	for lo < hi {
 		mid := hi - (hi-lo)/2
+		// @ LemmaDivBounds(integer(n), integer(mid))
 		if mid <= n/mid {
 			//@ LemmaSquareLe(integer(n), integer(mid))
 			lo = mid

@@ -61,3 +61,13 @@ func TestSortedSetConcurrent(t *testing.T) {
 		t.Errorf("len %d, sorted %v", len(got), slices.IsSorted(got))
 	}
 }
+
+// The spec tests of spec_checks.go are verified by Gobra; run them too.
+func TestSpecChecks(t *testing.T) {
+	if r := specTestIsqrt(); r != 362 {
+		t.Errorf("specTestIsqrt() = %d", r)
+	}
+	if r1, r2 := specTestLowerBound(); r1 != 0 || r2 != 3 {
+		t.Errorf("specTestLowerBound() = %d, %d", r1, r2)
+	}
+}

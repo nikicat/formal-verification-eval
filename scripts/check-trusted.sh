@@ -22,7 +22,7 @@ check() { # tool, regex, files...
 
 # Verus: bodies or facts taken on trust.
 check Verus '\bexternal_body\b|\bexternal_fn_specification\b|\bassume_specification\b|verifier::external\b|\bassume\s*\(|\badmit\s*\(|exec_allows_no_decreases' \
-	verus/lib.rs verus/concurrent.rs
+	verus/lib.rs verus/concurrent.rs verus/spec_checks.rs
 
 # Gobra: `trusted` skips a function body; `assume` and `inhale` add facts.
 check Gobra '\btrusted\b|@\s*assume\b|^\s*assume\b|\binhale\b' \
@@ -30,7 +30,7 @@ check Gobra '\btrusted\b|@\s*assume\b|^\s*assume\b|\binhale\b' \
 
 # Lean: unproved goals, new axioms, or code swapped in at run time.
 check Lean '\bsorry\b|\badmit\b|^\s*axiom\b|\bnative_decide\b|\bimplemented_by\b|@\[extern' \
-	lean/Playground/Spec.lean
+	lean/Playground/Spec.lean lean/Playground/SpecChecks.lean
 
 [ $status -eq 0 ] && echo "check-trusted: no escape hatches in the verified code"
 exit $status

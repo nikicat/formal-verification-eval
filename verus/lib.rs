@@ -8,6 +8,7 @@
 use vstd::prelude::*;
 
 pub mod concurrent;
+pub mod spec_checks;
 
 verus! {
 
