@@ -62,7 +62,8 @@ jobs:
           cargo build --release
       - name: Build Aeneas
         if: steps.cache.outputs.cache-hit != 'true'
-        run: cd ~/aeneas/src && opam exec -- dune build
+        # setup-ocaml's switch lives in the workspace: run opam from there.
+        run: opam exec -- dune build --root ~/aeneas/src
       - name: Collect binaries
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
