@@ -19,8 +19,31 @@ jobs:
       - run: cargo test --locked
         working-directory: demo
 
+  # The same three functions and specs, verified with Verus (Z3) instead of
+  # Aeneas + Lean: verus/lib.rs, and verus/demo.rs with the original bugs.
+  verus:
+    name: Verus verification
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Download Verus
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(cat verus/verus-version)
+          gh release download "release/$v" -R verus-lang/verus -p "verus-$v-x86-linux.zip" -D ~/verus
+          unzip -q ~/verus/verus-*.zip -d ~/verus
+          # Verus runs rustc as a library: it needs the exact toolchain it was built with.
+          rustup toolchain install "$(jq -r '.verus.toolchain' ~/verus/verus-x86-linux/version.json | cut -d' ' -f1)" \
+            --profile minimal
+          echo "VERUS=$HOME/verus/verus-x86-linux/verus" >> "$GITHUB_ENV"
+      - name: Proofs
+        run: make verus
+      - name: Demo still finds the known bugs
+        run: make verus-demo-check
+
   verify:
-    name: Formal verification
+    name: Lean verification (Aeneas)
     runs-on: ubuntu-latest
     env:
       CHARON: /home/runner/aeneas/charon
