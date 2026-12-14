@@ -1,0 +1,9 @@
+import Playground
+
+/-! Run by `make verify`. A theorem that compiles may still rest on `sorry`
+(`sorryAx`) or on an added `axiom`. These must list only Lean's three
+standard axioms: propext, Classical.choice, Quot.sound. -/
+
+#print axioms playground.isqrt.spec
+#print axioms playground.lower_bound.spec
+#print axioms playground.insert_sorted.spec

@@ -1,0 +1,7 @@
+[package]
+name = "playground_buggy"
+version = "0.1.0"
+edition = "2024"
+description = "The pre-verification version of ../src/lib.rs, with the bugs the Lean proofs found."
+
+[dependencies]

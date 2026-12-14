@@ -1,0 +1,115 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    name: Rust tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --locked
+      - run: cargo test --locked
+        working-directory: demo
+
+  # Charon and Aeneas, built once per Aeneas commit and cached. The commit is
+  # the one `lean/lake-manifest.json` pins for the Aeneas Lean library: the
+  # generated code and the library it is checked against must match.
+  tools:
+    name: Build Charon + Aeneas
+    runs-on: ubuntu-latest
+    outputs:
+      aeneas-rev: ${{ steps.rev.outputs.aeneas }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: rev
+        run: echo "aeneas=$(jq -r '.packages[] | select(.name=="aeneas") | .rev' lean/lake-manifest.json)" >> "$GITHUB_OUTPUT"
+      - id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/tools
+          key: tools-${{ runner.os }}-${{ steps.rev.outputs.aeneas }}-v1
+          lookup-only: true
+      - name: Clone Aeneas and its pinned Charon
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          git clone https://github.com/AeneasVerif/aeneas ~/aeneas
+          git -C ~/aeneas checkout ${{ steps.rev.outputs.aeneas }}
+          git clone https://github.com/AeneasVerif/charon ~/charon
+          git -C ~/charon checkout "$(tail -1 ~/aeneas/charon-pin)"
+          ln -s ~/charon ~/aeneas/charon
+          # Only the host target is needed; the pinned toolchain lists eight.
+          sed -i '/^targets = \[/,/^\]/d' ~/charon/rust-toolchain
+      - uses: ocaml/setup-ocaml@v3
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          ocaml-compiler: "5.3"
+      - name: Build Charon
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          opam install ~/aeneas/src ~/charon --deps-only -y
+          make -C ~/charon build-charon-rust
+      - name: Build Aeneas
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: cd ~/aeneas/src && opam exec -- dune build
+      - name: Collect binaries
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/tools
+          cp ~/charon/bin/charon ~/charon/bin/charon-driver ~/aeneas/src/_build/default/main.exe ~/tools/
+          mv ~/tools/main.exe ~/tools/aeneas
+          strip ~/tools/*
+          ls -la ~/tools
+      - uses: actions/cache/save@v4
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: ~/tools
+          key: tools-${{ runner.os }}-${{ steps.rev.outputs.aeneas }}-v1
+
+  verify:
+    name: Formal verification
+    needs: tools
+    runs-on: ubuntu-latest
+    env:
+      CHARON: /home/runner/tools/charon
+      AENEAS: /home/runner/tools/aeneas
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/tools
+          key: tools-${{ runner.os }}-${{ needs.tools.outputs.aeneas-rev }}-v1
+          fail-on-cache-miss: true
+      - name: Install Charon's Rust toolchain
+        run: |
+          rustup toolchain install "$("$CHARON" toolchain-version)" --profile minimal \
+            --component rustc-dev,rust-src,llvm-tools
+      - name: Install Lean
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+            | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      # Lake's packages, with the Aeneas library built, minus Mathlib's build
+      # output: `lake exe cache get` downloads that, and it is too big to cache.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            lean/.lake/packages
+            !lean/.lake/packages/mathlib/.lake/build
+          key: lake-${{ hashFiles('lean/lake-manifest.json', 'lean/lean-toolchain') }}-v1
+      - name: Fetch Mathlib build cache
+        run: cd lean && lake exe cache get
+
+      - name: Generated Lean matches the Rust code
+        run: make check-fresh
+      - name: Proofs
+        run: make verify
+      - name: Demo still finds the known bugs
+        run: make demo-check
