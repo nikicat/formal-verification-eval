@@ -6,6 +6,7 @@
 //! `demo/src/lib.rs`.
 
 pub mod barrett;
+pub mod bst;
 pub mod interval_set;
 pub mod montgomery;
 

@@ -27,6 +27,38 @@ structure barrett.Barrett where
   q : Std.U32
   m : Std.U64
 
+/-- [playground::bst::Node]
+    Source: 'src/bst.rs', lines 22:0-26:1
+    Visibility: public -/
+inductive bst.Node where
+| mk : Std.U32 → Option bst.Node → Option bst.Node → bst.Node
+
+def bst.Node.key (x : bst.Node) := match x with | bst.Node.mk x1 _ _ => x1
+
+def bst.Node.left (x : bst.Node) := match x with | bst.Node.mk _ x1 _ => x1
+
+def bst.Node.right (x : bst.Node) := match x with | bst.Node.mk _ _ x1 => x1
+
+@[simp]
+theorem bst.Node.key._simpLemma_ (key : Std.U32) (left : Option bst.Node)
+  (right : Option bst.Node) : (bst.Node.mk key left right).key = key := by rfl
+
+@[simp]
+theorem bst.Node.left._simpLemma_ (key : Std.U32) (left : Option bst.Node)
+  (right : Option bst.Node) : (bst.Node.mk key left right).left = left :=
+  by rfl
+
+@[simp]
+theorem bst.Node.right._simpLemma_ (key : Std.U32) (left : Option bst.Node)
+  (right : Option bst.Node) : (bst.Node.mk key left right).right = right :=
+  by rfl
+
+/-- [playground::bst::Bst]
+    Source: 'src/bst.rs', lines 53:0-55:1
+    Visibility: public -/
+structure bst.Bst where
+  root : Option bst.Node
+
 /-- [playground::interval_set::Range]
     Source: 'src/interval_set.rs', lines 56:0-59:1
     Visibility: public -/

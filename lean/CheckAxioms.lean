@@ -17,3 +17,5 @@ standard axioms: propext, Classical.choice, Quot.sound. -/
 #print axioms playground.barrett.Barrett.reduce.spec
 #print axioms playground.montgomery.Montgomery.new.spec
 #print axioms playground.montgomery.Montgomery.reduce.spec
+#print axioms playground.bst.Bst.contains.spec
+#print axioms playground.bst.Bst.insert.spec
