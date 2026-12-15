@@ -1,9 +1,11 @@
 //! Small algorithms written in the Rust subset that Aeneas can translate to
 //! Lean: plain loops, slices and integers; no iterators, closures or traits.
 //!
-//! `lean/Playground/Spec.lean` proves both functions correct for every
+//! `lean/Playground/Spec.lean` proves the functions correct for every
 //! input. The pre-proof versions, with the bugs the proofs found, are in
-//! `demo/lib.buggy.rs`.
+//! `demo/src/lib.rs`.
+
+pub mod interval_set;
 
 /// Integer square root: the largest `r` with `r * r <= n`.
 ///

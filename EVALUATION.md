@@ -1,0 +1,155 @@
+# Evaluation: Aeneas + Lean, Verus, Gobra
+
+Three verification toolchains, applied to the same code:
+
+- **Functions:** `isqrt`, `lower_bound` and `insert_sorted`, with the same
+  specs in each tool.
+- **A concurrent version:** a sorted collection shared between threads
+  behind a lock.
+- **A type with invariants:** `IntervalSet`, a set of `u32` stored as
+  sorted, disjoint, non-touching ranges (see below).
+- **Checks:** every toolchain runs in CI, and each has a demo with the
+  original bugs that must keep failing.
+
+How the pieces fit is in the [README](README.md). This page is the verdict,
+as of December 2026.
+
+## Tools and versions
+
+| | Language | Approach | Version used |
+|---|---|---|---|
+| [Aeneas](https://github.com/AeneasVerif/aeneas) + Lean 4 | Rust | Charon extracts the Rust; Aeneas translates it into pure Lean functions; you prove the specs in Lean with tactics. | Aeneas `b89ab1e` (nightly release), Lean v4.36.0 |
+| [Verus](https://github.com/verus-lang/verus) | Rust | Specs, invariants and proof hints are annotations on the Rust code (inside `verus! {}`); Z3 proves them. | 0.2026.12.13 |
+| [Gobra](https://github.com/viperproject/gobra) | Go | Specs are Go comments (`// @ …`); Gobra encodes them into Viper; Z3 (via Silicon) or Boogie (via Carbon) proves them. | v26.09, Carbon backend |
+
+## Results
+
+| | Aeneas + Lean | Verus | Gobra |
+|---|---|---|---|
+| Hand-written specs and proofs | ~190 lines (232 with comments) | ~45 lines of annotations | ~130 lines of annotations, including arithmetic lemmas |
+| Proof effort | many iterations: tactics, list lemmas, quirks of the library's models | passed on the first run, after one syntax fix | many iterations, mostly working around the tool |
+| CI time | ~2.5 min (proofs ~3 s with Mathlib cached) | ~20 s (~1 s locally) | ~70 s; ~3 min with the spec checks |
+| The 4 original bugs | found, as unprovable Lean goals | found, at the Rust line | found, at the Go line |
+| PR #1 (passed every test) | found | found | found (by the spec tests) |
+| Concurrency | not supported | lock invariant (`RwLock`); the race is rejected | lock invariant (`sync.Mutex`); the race is rejected |
+| Trusted | Lean kernel, plus the Rust → Lean translation and Aeneas's models of `std` | Verus, Z3, `vstd`'s specs of `std` | Gobra, Viper, Z3 / Boogie, Gobra's stubs of `std` |
+| Problems with the tool | setup (OCaml, nightly Rust, matching versions), solved by the prebuilt releases | one breaking syntax change (`final(v)` for `&mut` results) | 8+: crashes, a solver regression, a flaky proof, a docs mismatch |
+
+## A type with invariants: `IntervalSet`
+
+`src/interval_set.rs` keeps a set of `u32` as half-open ranges, with three
+invariants: every range is non-empty, the ranges are sorted, and they
+neither overlap nor touch. `contains` is a binary search; `insert_range`
+merges the new range with every range it overlaps or touches. The proofs
+show that both keep the invariants, that `contains(x)` is exactly
+membership, that `insert_range(a, b)` adds exactly `[a, b)`, and that
+nothing panics or overflows.
+
+| | Aeneas + Lean | Verus | Gobra |
+|---|---|---|---|
+| Result | proved | proved | **not verified** |
+| Hand-written lines (no comments or blanks; the Rust is 71) | ~390 of proof | ~90 of contracts and invariants on the code, ~250 of lemmas | — |
+| Check time | a few seconds | ~1 s | 6–10 min per function, unfinished |
+| Hard part | index arithmetic on the rebuilt list | Z3's resource limit: one big function had to be split into helpers, and `mem` made opaque | the tool (below) |
+
+- **Verus lost most of its lead.** On the three functions it needed a
+  quarter of Lean's proof text; here it needs almost as much (~340 lines
+  against ~390). Invariants over sequences and "for every `x`" specs need
+  explicit witnesses (`choose`), triggers and case splits, which is the
+  same work Lean asks for, written in a different syntax.
+- **Verus specs and proofs can be kept apart.** `verus/interval_set.rs`
+  holds the code, its contracts and loop invariants, with each proof step
+  a one-line lemma call; the lemmas live in `verus/interval_set/proofs.rs`.
+  The contracts themselves have to stay on the functions.
+- **Gobra failed on it.** On a slice of structs, a quantifier with the
+  natural trigger `{ rs[k] }` is silently unusable: even an empty function
+  cannot pass a precondition on to the identical postcondition. With the
+  trigger `{ &rs[k] }` that works, but then checking the 15-line binary
+  search took 6 minutes, with 3 "unexpected Viper error" crashes, and the
+  whole file did not finish in 10 minutes. Its spec would also have been
+  weaker: Gobra could not use "for every `x`, `x` is in the result iff …"
+  in a contract. The attempt is in `go/intervalset/` and is not part of
+  `make gobra`.
+
+## Findings
+
+**1. The approach works.**
+- Every tool found every planted bug, plus one that had not been planted:
+  an overflow in `isqrt` at `u32::MAX`.
+- They also found the bug in PR #1, which passed all unit tests.
+- The race in the concurrent samples only shows up under contention, and
+  `go test -race` cannot see it, since every access holds the lock. Both
+  verifiers that support concurrency rejected it.
+
+**2. The cost is mostly proof effort. SMT automation wins on simple
+code, much less on data-structure invariants.** On the three functions,
+Verus needed about a quarter of Lean's proof text. On `IntervalSet` it
+needed almost as much as Lean, though it still checks faster. That is
+automation, not expressiveness. Lean can state and prove more: anything in
+Mathlib, and properties no SMT solver will find by itself.
+
+**3. How mature the tool is matters as much as which approach it takes.**
+Verus and Gobra work the same way, but Verus was polished, while Gobra
+needed a workaround for almost every function, and could not verify
+`IntervalSet` at all. Problems found in Gobra v26.09:
+
+| Problem | Status |
+|---|---|
+| A quantifier inside a pure function crashes it under `--overflow` | filed: [gobra#1159](https://github.com/viperproject/gobra/issues/1159) |
+| `append` and slice literals crash it under `--overflow` | [gobra#1132](https://github.com/viperproject/gobra/issues/1132), [slice literals added](https://github.com/viperproject/gobra/issues/1132#issuecomment-7715572108) |
+| Doesn't know `uint ≥ 0`, or that `len(s)` fits in an `int` | [gobra#192](https://github.com/viperproject/gobra/issues/192), [#1028](https://github.com/viperproject/gobra/issues/1028) |
+| The overflow check ignores short-circuiting (`mid == 0 \|\| a[mid-1] < x` reads `a[-1]`) | [gobra#816](https://github.com/viperproject/gobra/issues/816) |
+| Silicon times out on transitivity between products: a Z3 4.16 regression with the legacy arithmetic solver Silicon forces | filed: [silicon#1043](https://github.com/viperproject/silicon/issues/1043) |
+| A proof (`n/mid` fits in `uint32`) passed in some runs and failed in others | fixed here with a lemma |
+| Eliminating an `exists` (`var k int :\| …`) timed out on `InsertSorted` | open; that spec test was left out |
+| On a slice of structs, quantifiers with the trigger `{ rs[k] }` are silently unusable (`{ &rs[k] }` works) | not yet reported |
+| Very slow on `IntervalSet` (minutes per function), with "unexpected Viper error" crashes | — |
+| The release notes show `var x T \|= P` from the PR description; the syntax that shipped is `var x T :\| P` | — |
+
+**4. Each tool has its own weak spot.**
+- **Aeneas:** you trust the Rust → Lean translation and Aeneas's models of
+  `std`. One of those models is stricter than Rust: its `Vec::insert` fails
+  at `index == len`.
+- **SMT tools (Verus, Gobra):** a proof can time out or turn flaky after an
+  unrelated change or a solver update, and the trusted base is larger.
+- **Gobra:** permissions are easy to get wrong silently. Passing *all* of
+  a slice's permission to a callee loses every fact proved about the slice
+  before the call.
+
+**5. A green proof is only as good as its spec.** CI checks the specs
+three ways:
+- `make check-trusted` rejects any escape hatch (`trusted`, `assume`,
+  `external_body`, `sorry`, …) in the verified code;
+- uniqueness theorems show each spec allows exactly one answer;
+- spec tests show that the right answers meet the spec and the answers of
+  the known bugs do not.
+
+**6. Drift between proofs and code** is not a problem when the proofs sit
+on the shipped code (Verus, Gobra), or when CI regenerates the model and
+diffs it against the checked-in copy (Aeneas, `make check-fresh`). It is
+a problem for this repo's Verus copy of `src/lib.rs`: nothing checks that
+the two stay identical.
+
+## Recommendations
+
+- **Rust, most code:** Verus. It is fast, the proofs sit on the code, it
+  handles concurrency, and it has the largest community.
+- **Rust, deep or mathematical properties:** Aeneas + Lean. Proofs are
+  checked by Lean's kernel, specs can use Mathlib, and the code can be tied
+  to an existing formalization (as in Microsoft's verification of SymCrypt).
+  Expect sequential, safe Rust only, and more proof work.
+- **Go:** Gobra works on small functions, but pin its version and budget
+  time for the tool. It did not cope with a slice of structs with
+  invariants.
+  With an existing Rocq setup, Goose/Perennial is the alternative.
+- **Any tool:** keep the escape-hatch check and the spec checks in CI.
+
+## Caveats
+
+- **Small sample:** three small functions, one concurrent type and one
+  type with invariants, all proofs written by one author. The ratios are
+  indicative, not benchmarks.
+- **Lean effort:** the Lean proofs could likely be shorter with more of
+  Aeneas's automation.
+- **Versions:** Gobra's problems are those of v26.09; some may already be
+  fixed upstream.

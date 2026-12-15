@@ -21,8 +21,252 @@ set_option maxRecDepth 2048
 
 namespace playground
 
+/-- [playground::interval_set::{impl core::clone::Clone for playground::interval_set::Range}::clone]:
+    Source: 'src/interval_set.rs', lines 14:9-14:14
+    Visibility: public -/
+def interval_set.Range.Insts.CoreCloneClone.clone
+  (self : interval_set.Range) : Result interval_set.Range := do
+  ok self
+
+/-- Trait implementation: [playground::interval_set::{impl core::clone::Clone for playground::interval_set::Range}]
+    Source: 'src/interval_set.rs', lines 14:9-14:14 -/
+@[reducible]
+def interval_set.Range.Insts.CoreCloneClone : core.clone.Clone
+  interval_set.Range := {
+  clone := interval_set.Range.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [playground::interval_set::{impl core::marker::Copy for playground::interval_set::Range}]
+    Source: 'src/interval_set.rs', lines 14:16-14:20 -/
+@[reducible]
+def interval_set.Range.Insts.CoreMarkerCopy : core.marker.Copy
+  interval_set.Range := {
+  cloneInst := interval_set.Range.Insts.CoreCloneClone
+}
+
+/-- [playground::interval_set::{playground::interval_set::IntervalSet}::new]:
+    Source: 'src/interval_set.rs', lines 26:4-28:5
+    Visibility: public -/
+def interval_set.IntervalSet.new : Result interval_set.IntervalSet := do
+  ok { ranges := (alloc.vec.Vec.new interval_set.Range) }
+
+/-- [playground::interval_set::{playground::interval_set::IntervalSet}::ranges]:
+    Source: 'src/interval_set.rs', lines 31:4-33:5
+    Visibility: public -/
+def interval_set.IntervalSet.impl.ranges
+  (self : interval_set.IntervalSet) : Result (Slice interval_set.Range) := do
+  ok (alloc.vec.Vec.deref self.ranges)
+
+/-- [playground::interval_set::{playground::interval_set::IntervalSet}::first_ending_at_or_after]: loop body 0:
+    Source: 'src/interval_set.rs', lines 40:8-47:9 -/
+@[rust_loop_body]
+def interval_set.IntervalSet.first_ending_at_or_after_loop.body
+  (v : alloc.vec.Vec interval_set.Range) (x : Std.U32) (lo : Std.Usize)
+  (hi : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize) Std.Usize)
+  := do
+  if lo < hi
+  then
+    let i ← hi - lo
+    let i1 ← i / 2#usize
+    let mid ← lo + i1
+    let r ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        interval_set.Range) v mid
+    if r.hi < x
+    then let lo1 ← mid + 1#usize
+         ok (cont (lo1, hi))
+    else ok (cont (lo, mid))
+  else ok (done lo)
+
+/-- [playground::interval_set::{playground::interval_set::IntervalSet}::first_ending_at_or_after]: loop 0:
+    Source: 'src/interval_set.rs', lines 40:8-47:9 -/
+@[rust_loop]
+def interval_set.IntervalSet.first_ending_at_or_after_loop
+  (v : alloc.vec.Vec interval_set.Range) (x : Std.U32) (lo : Std.Usize)
+  (hi : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun (lo1, hi1) =>
+      interval_set.IntervalSet.first_ending_at_or_after_loop.body v x lo1 hi1)
+    (lo, hi)
+
+/-- [playground::interval_set::{playground::interval_set::IntervalSet}::first_ending_at_or_after]:
+    Source: 'src/interval_set.rs', lines 37:4-49:5 -/
+def interval_set.IntervalSet.first_ending_at_or_after
+  (self : interval_set.IntervalSet) (x : Std.U32) : Result Std.Usize := do
+  let hi := alloc.vec.Vec.len self.ranges
+  interval_set.IntervalSet.first_ending_at_or_after_loop self.ranges x 0#usize
+    hi
+
+/-- [playground::interval_set::{playground::interval_set::IntervalSet}::contains]:
+    Source: 'src/interval_set.rs', lines 52:4-57:5
+    Visibility: public -/
+def interval_set.IntervalSet.contains
+  (self : interval_set.IntervalSet) (x : Std.U32) : Result Bool := do
+  let i ← interval_set.IntervalSet.first_ending_at_or_after self x
+  let i1 := alloc.vec.Vec.len self.ranges
+  if i < i1
+  then
+    let r ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        interval_set.Range) self.ranges i
+    if r.lo <= x
+    then ok (x < r.hi)
+    else ok false
+  else ok false
+
+/-- [playground::interval_set::{playground::interval_set::IntervalSet}::insert_range]: loop body 0:
+    Source: 'src/interval_set.rs', lines 70:8-78:9
+    Visibility: public -/
+@[rust_loop_body]
+def interval_set.IntervalSet.insert_range_loop0.body
+  (self : interval_set.IntervalSet) (b : Std.U32) (lo : Std.U32) (hi : Std.U32)
+  (j : Std.Usize) :
+  Result (ControlFlow (Std.U32 × Std.U32 × Std.Usize) ((alloc.vec.Vec
+    interval_set.Range) × Std.U32 × Std.U32 × Std.Usize))
+  := do
+  let i := alloc.vec.Vec.len self.ranges
+  if j < i
+  then
+    let r ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        interval_set.Range) self.ranges j
+    if r.lo <= b
+    then
+      let lo1 ← if r.lo < lo
+                  then ok r.lo
+                  else ok lo
+      let hi1 ← if r.hi > hi
+                  then ok r.hi
+                  else ok hi
+      let j1 ← j + 1#usize
+      ok (cont (lo1, hi1, j1))
+    else ok (done (self.ranges, lo, hi, j))
+  else ok (done (self.ranges, lo, hi, j))
+
+/-- [playground::interval_set::{playground::interval_set::IntervalSet}::insert_range]: loop 0:
+    Source: 'src/interval_set.rs', lines 70:8-78:9
+    Visibility: public -/
+@[rust_loop]
+def interval_set.IntervalSet.insert_range_loop0
+  (self : interval_set.IntervalSet) (b : Std.U32) (lo : Std.U32) (hi : Std.U32)
+  (j : Std.Usize) :
+  Result ((alloc.vec.Vec interval_set.Range) × Std.U32 × Std.U32 ×
+    Std.Usize)
+  := do
+  loop
+    (fun (lo1, hi1, j1) => interval_set.IntervalSet.insert_range_loop0.body
+      self b lo1 hi1 j1)
+    (lo, hi, j)
+
+/-- [playground::interval_set::{playground::interval_set::IntervalSet}::insert_range]: loop body 1:
+    Source: 'src/interval_set.rs', lines 82:8-85:9
+    Visibility: public -/
+@[rust_loop_body]
+def interval_set.IntervalSet.insert_range_loop1.body
+  (v : alloc.vec.Vec interval_set.Range) (i : Std.Usize)
+  (out : alloc.vec.Vec interval_set.Range) (k : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec interval_set.Range) × Std.Usize)
+    (alloc.vec.Vec interval_set.Range))
+  := do
+  if k < i
+  then
+    let r ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        interval_set.Range) v k
+    let out1 ← alloc.vec.Vec.push out r
+    let k1 ← k + 1#usize
+    ok (cont (out1, k1))
+  else ok (done out)
+
+/-- [playground::interval_set::{playground::interval_set::IntervalSet}::insert_range]: loop 1:
+    Source: 'src/interval_set.rs', lines 82:8-85:9
+    Visibility: public -/
+@[rust_loop]
+def interval_set.IntervalSet.insert_range_loop1
+  (v : alloc.vec.Vec interval_set.Range) (i : Std.Usize)
+  (out : alloc.vec.Vec interval_set.Range) (k : Std.Usize) :
+  Result (alloc.vec.Vec interval_set.Range)
+  := do
+  loop
+    (fun (out1, k1) => interval_set.IntervalSet.insert_range_loop1.body v i
+      out1 k1)
+    (out, k)
+
+/-- [playground::interval_set::{playground::interval_set::IntervalSet}::insert_range]: loop body 2:
+    Source: 'src/interval_set.rs', lines 88:8-91:9
+    Visibility: public -/
+@[rust_loop_body]
+def interval_set.IntervalSet.insert_range_loop2.body
+  (v : alloc.vec.Vec interval_set.Range)
+  (out : alloc.vec.Vec interval_set.Range) (k : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec interval_set.Range) × Std.Usize)
+    (alloc.vec.Vec interval_set.Range))
+  := do
+  let i := alloc.vec.Vec.len v
+  if k < i
+  then
+    let r ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        interval_set.Range) v k
+    let out1 ← alloc.vec.Vec.push out r
+    let k1 ← k + 1#usize
+    ok (cont (out1, k1))
+  else ok (done out)
+
+/-- [playground::interval_set::{playground::interval_set::IntervalSet}::insert_range]: loop 2:
+    Source: 'src/interval_set.rs', lines 88:8-91:9
+    Visibility: public -/
+@[rust_loop]
+def interval_set.IntervalSet.insert_range_loop2
+  (v : alloc.vec.Vec interval_set.Range)
+  (out : alloc.vec.Vec interval_set.Range) (k : Std.Usize) :
+  Result (alloc.vec.Vec interval_set.Range)
+  := do
+  loop
+    (fun (out1, k1) => interval_set.IntervalSet.insert_range_loop2.body v out1
+      k1)
+    (out, k)
+
+/-- [playground::interval_set::{playground::interval_set::IntervalSet}::insert_range]:
+    Source: 'src/interval_set.rs', lines 60:4-93:5
+    Visibility: public -/
+def interval_set.IntervalSet.insert_range
+  (self : interval_set.IntervalSet) (a : Std.U32) (b : Std.U32) :
+  Result interval_set.IntervalSet
+  := do
+  if a >= b
+  then ok self
+  else
+    let i ← interval_set.IntervalSet.first_ending_at_or_after self a
+    let (v, lo, hi, j) ←
+      interval_set.IntervalSet.insert_range_loop0 self b a b i
+    let out ←
+      interval_set.IntervalSet.insert_range_loop1 v i (alloc.vec.Vec.new
+        interval_set.Range) 0#usize
+    let out1 ← alloc.vec.Vec.push out ({ lo, hi } : interval_set.Range)
+    let out2 ← interval_set.IntervalSet.insert_range_loop2 v out1 j
+    ok { ranges := out2 }
+
+/-- [playground::interval_set::{impl core::default::Default for playground::interval_set::IntervalSet}::default]:
+    Source: 'src/interval_set.rs', lines 97:4-99:5
+    Visibility: public -/
+def interval_set.IntervalSet.Insts.CoreDefaultDefault.default
+  : Result interval_set.IntervalSet := do
+  interval_set.IntervalSet.new
+
+/-- Trait implementation: [playground::interval_set::{impl core::default::Default for playground::interval_set::IntervalSet}]
+    Source: 'src/interval_set.rs', lines 96:0-100:1 -/
+@[reducible]
+def interval_set.IntervalSet.Insts.CoreDefaultDefault : core.default.Default
+  interval_set.IntervalSet := {
+  default := interval_set.IntervalSet.Insts.CoreDefaultDefault.default
+}
+
 /-- [playground::isqrt]: loop body 0:
-    Source: 'src/lib.rs', lines 17:4-24:5
+    Source: 'src/lib.rs', lines 19:4-26:5
     Visibility: public -/
 @[rust_loop_body]
 def isqrt_loop.body
@@ -42,7 +286,7 @@ def isqrt_loop.body
   else ok (done lo)
 
 /-- [playground::isqrt]: loop 0:
-    Source: 'src/lib.rs', lines 17:4-24:5
+    Source: 'src/lib.rs', lines 19:4-26:5
     Visibility: public -/
 @[rust_loop]
 def isqrt_loop
@@ -52,14 +296,14 @@ def isqrt_loop
     (lo, hi)
 
 /-- [playground::isqrt]:
-    Source: 'src/lib.rs', lines 14:0-26:1
+    Source: 'src/lib.rs', lines 16:0-28:1
     Visibility: public -/
 @[reducible]
 def isqrt (n : Std.U32) : Result Std.U32 := do
   isqrt_loop n 0#u32 n
 
 /-- [playground::lower_bound]: loop body 0:
-    Source: 'src/lib.rs', lines 1:0-50:1
+    Source: 'src/lib.rs', lines 1:0-52:1
     Visibility: public -/
 @[rust_loop_body]
 def lower_bound_loop.body
@@ -94,7 +338,7 @@ def lower_bound_loop.body
   else ok (done lo)
 
 /-- [playground::lower_bound]: loop 0:
-    Source: 'src/lib.rs', lines 1:0-50:1
+    Source: 'src/lib.rs', lines 1:0-52:1
     Visibility: public -/
 @[rust_loop]
 def lower_bound_loop
@@ -106,14 +350,14 @@ def lower_bound_loop
     (lo, hi)
 
 /-- [playground::lower_bound]:
-    Source: 'src/lib.rs', lines 32:0-50:1
+    Source: 'src/lib.rs', lines 34:0-52:1
     Visibility: public -/
 def lower_bound (a : Slice Std.U32) (x : Std.U32) : Result Std.Usize := do
   let hi := Slice.len a
   lower_bound_loop a x 0#usize hi
 
 /-- [playground::insert_sorted]: loop body 0:
-    Source: 'src/lib.rs', lines 62:4-65:5
+    Source: 'src/lib.rs', lines 64:4-67:5
     Visibility: public -/
 @[rust_loop_body]
 def insert_sorted_loop.body
@@ -134,7 +378,7 @@ def insert_sorted_loop.body
   else ok (done v)
 
 /-- [playground::insert_sorted]: loop 0:
-    Source: 'src/lib.rs', lines 62:4-65:5
+    Source: 'src/lib.rs', lines 64:4-67:5
     Visibility: public -/
 @[rust_loop]
 def insert_sorted_loop
@@ -146,7 +390,7 @@ def insert_sorted_loop
     (v, i)
 
 /-- [playground::insert_sorted]:
-    Source: 'src/lib.rs', lines 58:0-67:1
+    Source: 'src/lib.rs', lines 60:0-69:1
     Visibility: public -/
 def insert_sorted
   (v : alloc.vec.Vec Std.U32) (x : Std.U32) :

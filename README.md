@@ -19,6 +19,7 @@ The same functions and specs are also verified with
 [Verus](https://github.com/verus-lang/verus), an SMT-based Rust verifier, for
 comparison: see [Aeneas vs Verus](#aeneas-vs-verus). And in Go, with
 [Gobra](https://github.com/viperproject/gobra): see [Go: Gobra](#go-gobra).
+The verdict on all three is in [EVALUATION.md](EVALUATION.md).
 
 ## The pipeline
 
