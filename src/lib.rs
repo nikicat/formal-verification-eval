@@ -7,6 +7,7 @@
 
 pub mod barrett;
 pub mod interval_set;
+pub mod montgomery;
 
 /// Integer square root: the largest `r` with `r * r <= n`.
 ///

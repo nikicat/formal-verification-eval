@@ -1,6 +1,7 @@
 //! Inputs the unit tests never tried, taken from the goals Lean could not prove.
 use playground_buggy::barrett::Barrett;
 use playground_buggy::interval_set::IntervalSet;
+use playground_buggy::montgomery::Montgomery;
 use playground_buggy::{isqrt, lower_bound};
 use std::panic::catch_unwind;
 
@@ -18,4 +19,5 @@ fn main() {
     let b = Barrett::new(3329);
     let x = 2_173_836;
     println!("Barrett(3329).reduce({x}) = {:?} (want {})", catch_unwind(|| b.reduce(x)).map_err(|_| "panic"), x % 3329);
+    println!("Montgomery(3).reduce(1) = {} (want 1: 1·2³² ≡ 1 mod 3)", Montgomery::new(3).reduce(1));
 }

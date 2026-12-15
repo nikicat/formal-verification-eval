@@ -40,4 +40,11 @@ structure interval_set.Range (T : Type _) where
 structure interval_set.IntervalSet (T : Type _) where
   ranges : alloc.vec.Vec (interval_set.Range T)
 
+/-- [playground::montgomery::Montgomery]
+    Source: 'src/montgomery.rs', lines 34:0-38:1
+    Visibility: public -/
+structure montgomery.Montgomery where
+  q : Std.U32
+  qinv : Std.U32
+
 end playground

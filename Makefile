@@ -47,9 +47,9 @@ verify:
 	  (! grep -q sorryAx) || \
 	  { echo "verify: a proof depends on sorry" >&2; exit 1; }
 
-# Expected to fail: six unprovable goals, one per bug.
+# Expected to fail: seven unprovable goals, one per bug.
 demo:
-	-$(LAKE) build PlaygroundBuggy 2>&1 | grep -E -A30 '^error: .*(scalar_tac|order|nlinarith) failed' | grep -E '^error:|^⊢'
+	-$(LAKE) build PlaygroundBuggy 2>&1 | grep -E -A30 '^error: .*(scalar_tac|order|nlinarith|linear_combination) failed' | grep -E '^error:|^⊢'
 	cd demo && cargo run -q --example counterexamples
 	cd demo && cargo run -q --release --example race
 
@@ -57,25 +57,25 @@ check-fresh: extract
 	@git diff --exit-code -- lean/ || \
 	  { echo "check-fresh: generated Lean is stale; run 'make extract' and commit" >&2; exit 1; }
 
-DEMO_BUGS := 6
+DEMO_BUGS := 7
 demo-check:
-	@n=$$($(LAKE) build PlaygroundBuggy 2>&1 | grep -c -E '^error: .*(scalar_tac|order|nlinarith) failed'); \
+	@n=$$($(LAKE) build PlaygroundBuggy 2>&1 | grep -c -E '^error: .*(scalar_tac|order|nlinarith|linear_combination) failed'); \
 	  echo "demo: $$n unprovable goals (expected $(DEMO_BUGS))"; test "$$n" -eq $(DEMO_BUGS)
 
 VERUS_VERSION := $(shell cat verus/verus-version)
 VERUS ?= $(HOME)/.local/share/verus/$(VERUS_VERSION)/verus-x86-linux/verus
 VERUS_FLAGS := --crate-type=lib --expand-errors
-VERUS_ERRORS := ^error: (possible arithmetic|invariant not satisfied|postcondition not satisfied|assertion failed|precondition not satisfied)
+VERUS_ERRORS := ^error: (possible arithmetic|invariant not satisfied|postcondition not satisfied|assertion failed|precondition not satisfied|.bit_vector. assertion not satisfied)
 
 verus:
 	$(VERUS) $(VERUS_FLAGS) src/lib.rs
 	$(VERUS) $(VERUS_FLAGS) verus/lib.rs
 
-# Expected to fail: one error per bug (the six above, plus a race).
+# Expected to fail: one error per bug (the seven above, plus a race).
 verus-demo:
 	-$(VERUS) $(VERUS_FLAGS) verus/demo.rs
 
-VERUS_DEMO_BUGS := 7
+VERUS_DEMO_BUGS := 8
 verus-demo-check:
 	@n=$$($(VERUS) $(VERUS_FLAGS) verus/demo.rs 2>&1 | grep -c -E '$(VERUS_ERRORS)'); \
 	  echo "verus demo: $$n errors (expected $(VERUS_DEMO_BUGS))"; test "$$n" -eq $(VERUS_DEMO_BUGS)
@@ -102,7 +102,7 @@ gobra-demo:
 	-$(GOBRA) -p /work/demo 2>&1 | grep -P -A1 '$(GOBRA_ERRORS)'
 	cd go && go run ./demo/race
 
-GOBRA_DEMO_BUGS := 6
+GOBRA_DEMO_BUGS := 7
 gobra-demo-check:
 	@n=$$($(GOBRA) -p /work/demo 2>&1 | grep -c -P '$(GOBRA_ERRORS)'); \
 	  echo "gobra demo: $$n errors (expected $(GOBRA_DEMO_BUGS))"; test "$$n" -eq $(GOBRA_DEMO_BUGS)

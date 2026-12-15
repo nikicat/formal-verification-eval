@@ -128,6 +128,42 @@ Like `IntervalSet`, one annotated file serves cargo, Verus and Aeneas.
   failure alone does not say "false" rather than "too hard"; the
   counterexample (`demo/examples/counterexamples.rs`) does.
 
+## Modular arithmetic: Montgomery reduction
+
+`src/montgomery.rs` is the number-theory counterpart. `new(q)`, for odd
+`q < 2³¹`, computes `q' = -q⁻¹ mod 2³²` with four Newton steps on wrapping
+`u32` arithmetic. `reduce(t)`, for `t < q·2³²`, sets `m = t·q' mod 2³²`, so
+that `t + m·q` is a multiple of `2³²`, shifts, and subtracts `q` at most
+once. Spec: `r < q` and `r·2³² ≡ t (mod q)`. The proof needs a modular
+inverse, divisibility by a power of two, and wrapping multiplication.
+
+| | Aeneas + Lean | Verus |
+|---|---|---|
+| Result | proved | proved |
+| Proof and specs (no comments or blanks; the Rust is ~20) | ~85 lines | ~140 lines: ~80 of lemmas, ~60 of contracts and proof steps |
+| Iterations | ~9 builds, mostly lemma names and casts | ~10 runs, two of them dead ends |
+| Check time | ~2 s | ~1.5 s |
+| Planted bug (three Newton steps: right for the NTT primes the test uses, wrong for `q = 3`) | found: `linear_combination` fails | found: the `bit_vector` assertion that `q·x₃ ≡ 1 (mod 2³²)` fails |
+
+- **Here Lean was clearly ahead.** In `ZMod (2^32)` wrapping arithmetic is
+  ring arithmetic, so the Newton iteration is a ring identity
+  (`1 - q·x₄ = (1 - q²)^16`, closed by `linear_combination`) plus one fact
+  from number theory: `8` divides `1 - q²` for odd `q`, so `2³²` divides
+  its 16th power. Divisibility in `reduce` is one more `linear_combination`.
+  Aeneas proved both 64-bit overflow checks by itself.
+- **Verus needed three kinds of workaround.** Bit-blasting the whole
+  Newton chain, or the 64-bit product in `reduce`, exceeds Z3's resource
+  limit. One `bit_vector` lemma per Newton step does work. vstd specifies
+  `wrapping_mul` with `%` and `wrapping_sub` with a case split, which Z3 did
+  not relate to the truncating casts of those lemmas: two more `bit_vector`
+  lemmas bridge them. Divisibility had to be done on integers, as a chain
+  of eight `div_mod` lemma calls (each `x mod R` rewrite by hand).
+- **The two tools work at different levels.** Lean reasons in the right
+  algebra (`ZMod`) and lets `ring` do the bookkeeping. Verus reasons about
+  bits and integers, and the human has to find the slices Z3 can handle.
+  Barrett did not show this, because its proof is about inequalities, not
+  congruences.
+
 ## Findings
 
 **1. The approach works.**
@@ -139,9 +175,12 @@ Like `IntervalSet`, one annotated file serves cargo, Verus and Aeneas.
   verifiers that support concurrency rejected it.
 
 **2. The cost is mostly proof effort. SMT automation wins on simple
-code, much less on data-structure invariants.** On the three functions,
-Verus needed about a quarter of Lean's proof text. On `IntervalSet` it
-needed as much as Lean, though it still checks faster. That is
+code, much less on data-structure invariants, and loses on modular
+arithmetic.** On the three functions, Verus needed about a quarter of
+Lean's proof text. On `IntervalSet` and Barrett it needed about as much as
+Lean, though it still checks faster. On Montgomery it needed more (~140
+lines against ~85), split into pieces small enough for Z3, where Lean
+proved the same facts as ring identities in `ZMod`. That is
 automation, not expressiveness. Lean can state and prove more: anything in
 Mathlib, and properties no SMT solver will find by itself.
 
@@ -207,7 +246,7 @@ longer says what was meant; that takes review.
 ## Caveats
 
 - **Small sample:** three small functions, one concurrent type, one
-  type with invariants and one arithmetic routine, all proofs written by one author. The ratios are
+  type with invariants and two arithmetic routines, all proofs written by one author. The ratios are
   indicative, not benchmarks.
 - **Lean effort:** the Lean proofs could likely be shorter with more of
   Aeneas's automation.
