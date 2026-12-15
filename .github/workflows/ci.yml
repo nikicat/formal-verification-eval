@@ -18,6 +18,8 @@ jobs:
       - run: cargo test --locked
       - run: cargo test --locked
         working-directory: demo
+      - run: cargo test --locked
+        working-directory: idioms
       - name: No verifier escape hatches in verified code
         run: make check-trusted
 

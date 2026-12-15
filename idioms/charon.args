@@ -1,0 +1,6 @@
+--start-from=idioms::rewritten
+--start-from=idioms::as_written::sum_for
+--start-from=idioms::as_written::sum_range
+--start-from=idioms::as_written::half_or_zero
+--start-from=idioms::as_written::bigger
+--start-from={impl idioms::as_written::Area for idioms::as_written::Shape}

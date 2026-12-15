@@ -20,8 +20,12 @@ llbc="$root/target/llbc/$name.llbc"
 mkdir -p "$root/target/llbc"
 
 # 1. Charon runs rustc on the crate and dumps its MIR, cleaned up into LLBC
-#    (structured control flow, explicit borrows), as JSON.
-(cd "$crate" && "$CHARON" cargo --preset=aeneas --dest-file "$llbc")
+#    (structured control flow, explicit borrows), as JSON. A crate can list
+#    extra Charon arguments, one per line, in charon.args (idioms/ uses it to
+#    extract only the items Aeneas can translate).
+args=()
+[ -f "$crate/charon.args" ] && mapfile -t args < "$crate/charon.args"
+(cd "$crate" && "$CHARON" cargo --preset=aeneas "${args[@]}" --dest-file "$llbc")
 
 # 2. Aeneas borrow-checks the LLBC symbolically and translates each function
 #    into a pure Lean function in the `Result` monad: overflow, out-of-bounds

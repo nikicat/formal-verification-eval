@@ -12,6 +12,9 @@ package «playground» where
 
 @[default_target] lean_lib «Playground» {}
 
+/-- Idiomatic Rust (`idioms/`): what Aeneas translates, and its proofs. -/
+@[default_target] lean_lib «Idioms» {}
+
 /-- The pre-proof code and the failing proof attempt (see `make demo`). Not a
 default target: it is meant to fail. -/
 lean_lib «PlaygroundBuggy» {}

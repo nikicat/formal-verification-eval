@@ -210,6 +210,59 @@ tree.
   Verus's prophecies are the more direct model of `&mut`, and they work
   well across calls. Inside loops they currently need the code reshaped.
 
+## Idiomatic Rust: what each tool accepts
+
+`idioms/` has twelve small functions written the way Rust is usually
+written, each with a spec. Verus checks them where they are
+(`idioms/src/as_written.rs`); Lean proves what Aeneas extracts
+(`lean/Idioms/Spec.lean`). Where a tool could not verify the code as
+written, the loop version it needed is in `idioms/src/rewritten.rs`, and
+was proved instead.
+
+| Idiom | Aeneas + Lean | Verus |
+|---|---|---|
+| `a.iter().map(\|&x\| x as u64).sum()` | rewrite: no model of `Map` or `Sum` | as written: `ensures` on the closure, ~25 lines of proof |
+| `for &x in a { … }` | as written | as written: a loop invariant |
+| `for i in 0..n { … }` | as written | as written: a loop invariant |
+| `.filter(…).count()` | rewrite: no model of `Filter` or `count` | rewrite: accepted, but vstd's `count` does not say it runs the predicate on every element, so the exact count cannot be proved |
+| `.position(…)` | rewrite: no model | as written: `ensures` on the closure |
+| `.copied().max()` | rewrite: Aeneas crashes on `Iterator` | rewrite: rejected, no spec for `copied` and `max` |
+| `.map(…).collect::<Vec<_>>()` | rewrite: no model of `Map` | as written: `ensures` on the closure |
+| `a.checked_add(b)?.checked_mul(2)` | rewrite to `match`: no model of `?` on `Option` | as written, nothing to add |
+| `x.map(…).unwrap_or(0)` | as written | as written: `ensures` on the closure |
+| `v.retain(…)` | rewrite: no model | rewrite: rejected, no spec |
+| `v.sort_by_key(…)` | not done: needs a hand-written sort and a permutation proof | as written: ~10 lines of proof |
+| a trait and a generic `fn bigger<T: Area>` | as written | as written |
+| **As written** | **4 of 12** | **9 of 12** |
+
+- **Verus accepts much more idiomatic Rust.** vstd specifies most iterator
+  adapters (`map`, `filter`, `position`, `sum`, `collect`), `Option`'s
+  combinators, `?`, and `sort_by_key`. What it needs in return is
+  annotations: an `ensures` on each closure, and sometimes a name for an
+  intermediate iterator so that a proof can refer to it. The specs are
+  "prophetic": a mapped item is only known to be `f(x)` once it has been
+  produced. So `sum` needs a proof that every prefix fits in a `u64`
+  (~25 lines), but `position` and `collect` needed nothing more.
+- **Aeneas translates `for` loops, `Option::map`, traits and generics,
+  and little of `Iterator` beyond `next`.** Eleven of the twelve went
+  through Charon and Aeneas, but seven call `std` functions Aeneas has no
+  model for. Those come out as axioms to write by hand (and trust), so six
+  were rewritten as loops instead and `sort_by_key` was left out.
+  `.copied().max()` crashed Aeneas, and so does the whole crate (at the
+  `Iterator` trait), so `idioms/charon.args` makes Charon start from only
+  the items Lean proves.
+- **A rewrite costs little code and a lot of proof.** Each rewrite is
+  three to six lines of plain Rust. Its Lean proof is a loop invariant
+  over the slice iterator, 30–55 lines per loop. The three Verus rewrites
+  needed 10–25 lines of invariant and hints each.
+- **Neither tool has everything.** vstd specifies `sort_by_key` and
+  `collect` but not `Vec::retain` or `Iterator::max`; Aeneas has neither.
+  vstd's spec of `count` is too weak for the obvious use. Both libraries
+  grow with each release, so the tally will change.
+- **Totals.** Lean: ~375 lines of proof for ten functions (four as written,
+  six rewrites), ~2 s. Verus: ~170 lines of specs and proofs for twelve
+  functions (nine as written, three rewrites), ~4 s.
+
 ## Findings
 
 **1. The approach works.**
@@ -255,6 +308,8 @@ needed a workaround for almost every function, and could not verify
 - **Verus:** a `&mut` cursor moved down a structure inside a loop, with an
   early exit, could not be verified; recursion could (see the binary
   search tree).
+- **Aeneas:** most of `Iterator` beyond `next` has no model, so iterator
+  chains have to become loops (see idiomatic Rust).
 - **SMT tools (Verus, Gobra):** a proof can time out or turn flaky after an
   unrelated change or a solver update, and the trusted base is larger.
 - **Gobra:** permissions are easy to get wrong silently. Passing *all* of
@@ -295,7 +350,7 @@ longer says what was meant; that takes review.
 ## Caveats
 
 - **Small sample:** three small functions, one concurrent type, one
-  type with invariants, two arithmetic routines and a binary search tree,
+  type with invariants, two arithmetic routines, a binary search tree and twelve idioms,
   all proofs written by one author. The ratios are
   indicative, not benchmarks.
 - **Lean effort:** the Lean proofs could likely be shorter with more of
