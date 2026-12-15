@@ -21,6 +21,29 @@ set_option maxRecDepth 2048
 
 namespace playground
 
+/-- [playground::barrett::{playground::barrett::Barrett}::new]:
+    Source: 'src/barrett.rs', lines 81:4-88:5
+    Visibility: public -/
+def barrett.Barrett.new (q : Std.U32) : Result barrett.Barrett := do
+  let i ← lift (UScalar.cast .U64 q)
+  let i1 ← 4294967296#u64 / i
+  ok { q, m := i1 }
+
+/-- [playground::barrett::{playground::barrett::Barrett}::reduce]:
+    Source: 'src/barrett.rs', lines 91:4-114:5
+    Visibility: public -/
+def barrett.Barrett.reduce
+  (self : barrett.Barrett) (x : Std.U32) : Result Std.U32 := do
+  let i ← lift (UScalar.cast .U64 x)
+  let xm ← i * self.m
+  let i1 ← xm >>> 32#i32
+  let quot ← lift (UScalar.cast .U32 i1)
+  let i2 ← quot * self.q
+  let r ← x - i2
+  if r >= self.q
+  then r - self.q
+  else ok r
+
 /-- [playground::interval_set::_]
     Source: 'src/interval_set.rs', lines 49:0-264:1 -/
 @[global_simps, irreducible] def interval_set._ : Unit := ()
@@ -325,7 +348,7 @@ def interval_set.IntervalSet.Insts.CoreDefaultDefault {T : Type _}
 }
 
 /-- [playground::isqrt]: loop body 0:
-    Source: 'src/lib.rs', lines 19:4-26:5
+    Source: 'src/lib.rs', lines 20:4-27:5
     Visibility: public -/
 @[rust_loop_body]
 def isqrt_loop.body
@@ -345,7 +368,7 @@ def isqrt_loop.body
   else ok (done lo)
 
 /-- [playground::isqrt]: loop 0:
-    Source: 'src/lib.rs', lines 19:4-26:5
+    Source: 'src/lib.rs', lines 20:4-27:5
     Visibility: public -/
 @[rust_loop]
 def isqrt_loop
@@ -355,14 +378,14 @@ def isqrt_loop
     (lo, hi)
 
 /-- [playground::isqrt]:
-    Source: 'src/lib.rs', lines 16:0-28:1
+    Source: 'src/lib.rs', lines 17:0-29:1
     Visibility: public -/
 @[reducible]
 def isqrt (n : Std.U32) : Result Std.U32 := do
   isqrt_loop n 0#u32 n
 
 /-- [playground::lower_bound]: loop body 0:
-    Source: 'src/lib.rs', lines 1:0-52:1
+    Source: 'src/lib.rs', lines 1:0-53:1
     Visibility: public -/
 @[rust_loop_body]
 def lower_bound_loop.body
@@ -397,7 +420,7 @@ def lower_bound_loop.body
   else ok (done lo)
 
 /-- [playground::lower_bound]: loop 0:
-    Source: 'src/lib.rs', lines 1:0-52:1
+    Source: 'src/lib.rs', lines 1:0-53:1
     Visibility: public -/
 @[rust_loop]
 def lower_bound_loop
@@ -409,14 +432,14 @@ def lower_bound_loop
     (lo, hi)
 
 /-- [playground::lower_bound]:
-    Source: 'src/lib.rs', lines 34:0-52:1
+    Source: 'src/lib.rs', lines 35:0-53:1
     Visibility: public -/
 def lower_bound (a : Slice Std.U32) (x : Std.U32) : Result Std.Usize := do
   let hi := Slice.len a
   lower_bound_loop a x 0#usize hi
 
 /-- [playground::insert_sorted]: loop body 0:
-    Source: 'src/lib.rs', lines 64:4-67:5
+    Source: 'src/lib.rs', lines 65:4-68:5
     Visibility: public -/
 @[rust_loop_body]
 def insert_sorted_loop.body
@@ -437,7 +460,7 @@ def insert_sorted_loop.body
   else ok (done v)
 
 /-- [playground::insert_sorted]: loop 0:
-    Source: 'src/lib.rs', lines 64:4-67:5
+    Source: 'src/lib.rs', lines 65:4-68:5
     Visibility: public -/
 @[rust_loop]
 def insert_sorted_loop
@@ -449,7 +472,7 @@ def insert_sorted_loop
     (v, i)
 
 /-- [playground::insert_sorted]:
-    Source: 'src/lib.rs', lines 60:0-69:1
+    Source: 'src/lib.rs', lines 61:0-70:1
     Visibility: public -/
 def insert_sorted
   (v : alloc.vec.Vec Std.U32) (x : Std.U32) :

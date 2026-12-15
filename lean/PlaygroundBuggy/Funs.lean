@@ -21,6 +21,32 @@ set_option maxRecDepth 2048
 
 namespace playground_buggy
 
+/-- [playground_buggy::barrett::{playground_buggy::barrett::Barrett}::new]:
+    Source: 'src/barrett.rs', lines 18:4-21:5
+    Visibility: public -/
+def barrett.Barrett.new (q : Std.U32) : Result barrett.Barrett := do
+  let i ← lift (UScalar.cast .U64 q)
+  let i1 ← 4294967296#u64 + i
+  let i2 ← i1 - 1#u64
+  let i3 ← lift (UScalar.cast .U64 q)
+  let i4 ← i2 / i3
+  ok { q, m := i4 }
+
+/-- [playground_buggy::barrett::{playground_buggy::barrett::Barrett}::reduce]:
+    Source: 'src/barrett.rs', lines 24:4-29:5
+    Visibility: public -/
+def barrett.Barrett.reduce
+  (self : barrett.Barrett) (x : Std.U32) : Result Std.U32 := do
+  let i ← lift (UScalar.cast .U64 x)
+  let xm ← i * self.m
+  let i1 ← xm >>> 32#i32
+  let quot ← lift (UScalar.cast .U32 i1)
+  let i2 ← quot * self.q
+  let r ← x - i2
+  if r >= self.q
+  then r - self.q
+  else ok r
+
 /-- [playground_buggy::interval_set::{impl core::clone::Clone for playground_buggy::interval_set::Range<T>}::clone]:
     Source: 'src/interval_set.rs', lines 26:9-26:14
     Visibility: public -/
@@ -306,7 +332,7 @@ def interval_set.IntervalSet.Insts.CoreDefaultDefault {T : Type _}
 }
 
 /-- [playground_buggy::isqrt]: loop body 0:
-    Source: 'src/lib.rs', lines 22:4-29:5
+    Source: 'src/lib.rs', lines 24:4-31:5
     Visibility: public -/
 @[rust_loop_body]
 def isqrt_loop.body
@@ -327,7 +353,7 @@ def isqrt_loop.body
   else ok (done lo)
 
 /-- [playground_buggy::isqrt]: loop 0:
-    Source: 'src/lib.rs', lines 22:4-29:5
+    Source: 'src/lib.rs', lines 24:4-31:5
     Visibility: public -/
 @[rust_loop]
 def isqrt_loop
@@ -337,14 +363,14 @@ def isqrt_loop
     (lo, hi)
 
 /-- [playground_buggy::isqrt]:
-    Source: 'src/lib.rs', lines 19:0-31:1
+    Source: 'src/lib.rs', lines 21:0-33:1
     Visibility: public -/
 @[reducible]
 def isqrt (n : Std.U32) : Result Std.U32 := do
   isqrt_loop n 0#u32 n
 
 /-- [playground_buggy::lower_bound]: loop body 0:
-    Source: 'src/lib.rs', lines 42:4-49:5
+    Source: 'src/lib.rs', lines 44:4-51:5
     Visibility: public -/
 @[rust_loop_body]
 def lower_bound_loop.body
@@ -364,7 +390,7 @@ def lower_bound_loop.body
   else ok (done lo)
 
 /-- [playground_buggy::lower_bound]: loop 0:
-    Source: 'src/lib.rs', lines 42:4-49:5
+    Source: 'src/lib.rs', lines 44:4-51:5
     Visibility: public -/
 @[rust_loop]
 def lower_bound_loop
@@ -376,7 +402,7 @@ def lower_bound_loop
     (lo, hi)
 
 /-- [playground_buggy::lower_bound]:
-    Source: 'src/lib.rs', lines 39:0-51:1
+    Source: 'src/lib.rs', lines 41:0-53:1
     Visibility: public -/
 def lower_bound (a : Slice Std.U32) (x : Std.U32) : Result Std.Usize := do
   let i := Slice.len a

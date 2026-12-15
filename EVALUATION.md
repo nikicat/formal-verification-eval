@@ -92,6 +92,42 @@ nothing panics or overflows.
   in a contract. The attempt is in `go/intervalset/` and is not part of
   `make gobra`.
 
+## Nonlinear arithmetic: Barrett reduction
+
+`src/barrett.rs` reduces `x: u32` modulo `q` without dividing: `new(q)`
+stores `m = ⌊2³²/q⌋`, and `reduce(x)` estimates the quotient as
+`⌊x·m / 2³²⌋` (a 64-bit multiply and a shift), subtracts, and corrects at
+most once. `q` is a run-time value, so the proof is about products of
+unknowns: nonlinear arithmetic, which SMT solvers are bad at. The spec is
+`reduce(x) == x % q` for every `x` and every `q > 1`, with no overflow.
+Like `IntervalSet`, one annotated file serves cargo, Verus and Aeneas.
+
+| | Aeneas + Lean | Verus |
+|---|---|---|
+| Result | proved | proved |
+| Proof (no comments or blanks; the Rust is ~15) | ~75 lines | ~55 lines: a 29-line lemma, ~16 lines of steps in `reduce`, the invariant |
+| Iterations | ~6 builds | 3 runs |
+| Check time | ~1 s | ~1 s |
+| Planted bug (`m` rounded up: `x - quot·q` underflows, first at `x = 2 173 836` for `q = 3329`) | found: `nlinarith` fails on "the estimate is never too big" | found: the same step, a failed `nonlinear_arith` assertion |
+
+- **Unaided, Z3 proves nothing here.** With no hints Verus reports the
+  overflow of `x·m` and the underflow of `x - quot·q`. Each nonlinear step
+  has to be written as its own `assert(…) by (nonlinear_arith)`, and given
+  exactly the facts it needs in `requires`: even `(quot + 1)·q = quot·q + q`
+  had to be stated.
+- **In Lean, `nlinarith` takes bigger steps,** once handed the right
+  products (`x·(m·q + q)`, `x·q < 2³²·q`). The machine-integer side (casts,
+  the shift as a division) was routine with Aeneas's lemmas.
+- **The expected gap did not show.** Barrett's bound is an inequality
+  argument, not number theory, so Mathlib had little to add: both tools
+  needed the same human insight (`m·q ≤ 2³² < m·q + q`, then multiply
+  through) and similar effort. Modular inverses and wrapping
+  multiplication (Montgomery reduction) would test the number-theory side.
+- **Both "found" the bug the same way:** the failing step is the one that
+  is false. As always with a failed `nlinarith` or `nonlinear_arith`, the
+  failure alone does not say "false" rather than "too hard"; the
+  counterexample (`demo/examples/counterexamples.rs`) does.
+
 ## Findings
 
 **1. The approach works.**
@@ -170,8 +206,8 @@ longer says what was meant; that takes review.
 
 ## Caveats
 
-- **Small sample:** three small functions, one concurrent type and one
-  type with invariants, all proofs written by one author. The ratios are
+- **Small sample:** three small functions, one concurrent type, one
+  type with invariants and one arithmetic routine, all proofs written by one author. The ratios are
   indicative, not benchmarks.
 - **Lean effort:** the Lean proofs could likely be shorter with more of
   Aeneas's automation.

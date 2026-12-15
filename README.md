@@ -345,6 +345,23 @@ fact: when the merge loop stops, the next range must start after `b`
 (Lean: `lean/PlaygroundBuggy/IntervalSet.lean`; Verus:
 `verus/demo_interval_set.rs`, which reuses the lemmas of `proofs.rs`).
 
+## Nonlinear arithmetic: Barrett reduction
+
+`src/barrett.rs` computes `x mod q` the way cryptographic code does, with a
+multiply and a shift instead of a division: `Barrett::new(q)` stores
+`m = ⌊2³²/q⌋`, and `reduce(x)` estimates the quotient as `⌊x·m / 2³²⌋` and
+corrects it at most once. Lean (`lean/Playground/Barrett.lean`) and Verus
+(`src/barrett.rs` itself) prove `reduce(x) == x % q` for every `x: u32`
+and `q > 1`, and that nothing overflows. The key fact in both is that the
+estimate is never too big and at most one too small, from
+`m·q ≤ 2³² < m·q + q`.
+
+The demo version (`demo/src/barrett.rs`) rounds `m` up. Then the estimate
+can be one too big and `x - quot·q` underflows; for `q = 3329` the first
+such `x` is 2 173 836, so its test of every `x` below 100 000 passes. Both
+proof attempts fail at "the estimate is never too big"
+(`lean/PlaygroundBuggy/Barrett.lean`, `verus/demo_barrett.rs`).
+
 ## Layout
 
 ```
@@ -368,6 +385,10 @@ src/interval_set/order.rs        …and T's order, with the laws of a total orde
 demo/src/interval_set.rs         its buggy version
 lean/Playground/IntervalSet.lean its Lean specs and proofs
 verus/demo_interval_set.rs       the buggy version under the same contracts
+src/barrett.rs                   Barrett reduction, with its Verus proof
+demo/src/barrett.rs              its buggy version
+lean/Playground/Barrett.lean     its Lean proof
+verus/demo_barrett.rs            the buggy version under the same proof
 go/intervalset/intervalset.go    the Go version: Gobra could not verify it
 verus/verus-version              the Verus release used locally and in CI
 go/sorted/sorted.go              the same functions in Go, with Gobra specs and lemmas
@@ -459,7 +480,7 @@ runs its container image, pinned by digest, and Go for the tests.
     Lean, fetches Mathlib's build cache, and runs `lake build`, which checks
     the proofs;
   - `make verify` (no `sorry`, standard axioms only) and `make demo-check`
-    (the buggy crate still fails with its five errors).
+    (the buggy crate still fails with its six errors).
 
 To bump Aeneas, pick a commit that has a
 [nightly release](https://github.com/AeneasVerif/aeneas/releases), set it in

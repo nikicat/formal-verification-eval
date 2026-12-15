@@ -20,6 +20,13 @@ set_option maxRecDepth 2048
 
 namespace playground_buggy
 
+/-- [playground_buggy::barrett::Barrett]
+    Source: 'src/barrett.rs', lines 11:0-14:1
+    Visibility: public -/
+structure barrett.Barrett where
+  q : Std.U32
+  m : Std.U64
+
 /-- [playground_buggy::interval_set::Range]
     Source: 'src/interval_set.rs', lines 27:0-30:1
     Visibility: public -/

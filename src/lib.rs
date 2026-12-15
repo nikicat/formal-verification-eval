@@ -5,6 +5,7 @@
 //! input. The pre-proof versions, with the bugs the proofs found, are in
 //! `demo/src/lib.rs`.
 
+pub mod barrett;
 pub mod interval_set;
 
 /// Integer square root: the largest `r` with `r * r <= n`.
