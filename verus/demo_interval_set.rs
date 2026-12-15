@@ -164,13 +164,13 @@ impl<T: Ord + Copy> IntervalSet<T> {
         (lo, hi, j)
     }
 
-    /// The new ranges: `s[..i]`, then `[lo, hi)`, then `s[j..]`.
-    fn splice(v: &Vec<Range<T>>, i: usize, r: Range<T>, j: usize) -> (out: Vec<Range<T>>)
+    /// The new ranges: `v[..i]`, then `mid`, then `v[j..]`.
+    fn splice(v: &Vec<Range<T>>, i: usize, mid: &[Range<T>], j: usize) -> (out: Vec<Range<T>>)
         requires
             i <= j <= v@.len(),
-            v@.len() < usize::MAX,
+            i + mid@.len() + (v@.len() - j) <= usize::MAX,
         ensures
-            out@ == spliced(v@, i as int, j as int, r),
+            out@ == spliced(v@, i as int, j as int, mid@),
     {
         let mut out: Vec<Range<T>> = Vec::new();
         let mut k: usize = 0;
@@ -184,13 +184,25 @@ impl<T: Ord + Copy> IntervalSet<T> {
             out.push(v[k]);
             k += 1;
         }
-        out.push(r);
-        let ghost mid = out@;
+        let mut k: usize = 0;
+        while k < mid.len()
+            invariant
+                i <= j <= v@.len(),
+                i + mid@.len() + (v@.len() - j) <= usize::MAX,
+                k <= mid@.len(),
+                out@ == v@.subrange(0, i as int) + mid@.subrange(0, k as int),
+            decreases mid@.len() - k,
+        {
+            out.push(mid[k]);
+            k += 1;
+        }
+        let ghost pre = out@;
         let mut k: usize = j;
         while k < v.len()
             invariant
                 j <= k <= v@.len(),
-                out@ == mid + v@.subrange(j as int, k as int),
+                pre == v@.subrange(0, i as int) + mid@,
+                out@ == pre + v@.subrange(j as int, k as int),
             decreases v@.len() - k,
         {
             out.push(v[k]);
@@ -214,7 +226,9 @@ impl<T: Ord + Copy> IntervalSet<T> {
         let i = self.first_ending_at_or_after(a);
         let (lo, hi, j) = self.merge_from(i, a, b);
         let r = Range { lo, hi };
-        let out = Self::splice(&self.ranges, i, r, j);
+        let mid = [r];
+        proof { assert(mid@ =~= seq![r]) }
+        let out = Self::splice(&self.ranges, i, &mid, j);
         proof { lemma_splice(self.ranges@, i as int, j as int, a, b, r) }
         self.ranges = out;
     }

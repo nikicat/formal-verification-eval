@@ -314,8 +314,11 @@ the spec tests.
 `src/interval_set.rs` is a set of values of any `T: Ord + Copy`, stored as
 half-open ranges that are non-empty, sorted, and neither overlap nor touch. Lean
 (`lean/Playground/IntervalSet.lean`) and Verus (`src/interval_set.rs`
-itself) both prove that `contains(x)` is exactly membership, and that
-`insert_range(a, b)` keeps the three invariants and adds exactly `[a, b)`.
+itself) both prove that `contains(x)` is exactly membership, that
+`insert_range(a, b)` keeps the three invariants and adds exactly `[a, b)`,
+and that `remove_range(a, b)` keeps them and removes exactly `[a, b)`.
+`remove_range` was added after the rest, to measure what a change costs:
+which proofs broke, and how much was new (see EVALUATION.md).
 Gobra could not verify the Go version (`go/intervalset/`, on `uint32`);
 see [EVALUATION.md](EVALUATION.md).
 

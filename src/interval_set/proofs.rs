@@ -55,9 +55,21 @@ pub open spec fn merge_inv<T: Ord>(s: Seq<Range<T>>, i: int, j: int, a: T, b: T,
     &&& covers(s, i, j, a, b, lo, hi)
 }
 
-/// The ranges after replacing `s[i..j]` by `r`.
-pub open spec fn spliced<T>(s: Seq<Range<T>>, i: int, j: int, r: Range<T>) -> Seq<Range<T>> {
-    s.subrange(0, i).push(r) + s.subrange(j, s.len() as int)
+/// The ranges after replacing `s[i..j]` by `mid`.
+pub open spec fn spliced<T>(s: Seq<Range<T>>, i: int, j: int, mid: Seq<Range<T>>) -> Seq<Range<T>> {
+    s.subrange(0, i) + mid + s.subrange(j, s.len() as int)
+}
+
+/// What `remove_range` keeps of the ranges `s[i..j]`, which meet `[a, b)`:
+/// the part of `s[i]` below `a`, and the part of `s[j - 1]` from `b` on.
+pub open spec fn trimmed<T: Ord>(s: Seq<Range<T>>, i: int, j: int, a: T, b: T) -> Seq<Range<T>> {
+    if i < j {
+        let left = if lt(s[i].lo, a) { seq![Range { lo: s[i].lo, hi: a }] } else { seq![] };
+        let right = if lt(b, s[j - 1].hi) { seq![Range { lo: b, hi: s[j - 1].hi }] } else { seq![] };
+        left + right
+    } else {
+        seq![]
+    }
 }
 
 /// In a valid sequence, every range ends before any later one starts.
@@ -252,94 +264,248 @@ pub proof fn lemma_splice<T: Ord>(s: Seq<Range<T>>, i: int, j: int, a: T, b: T, 
         j < s.len() ==> lt(r.hi, s[j].lo),
         covers(s, i, j, a, b, r.lo, r.hi),
     ensures
-        valid(spliced(s, i, j, r)),
+        valid(spliced(s, i, j, seq![r])),
         forall|x: T|
-            #[trigger] mem(spliced(s, i, j, r), x) <==> (mem(s, x) || in_range(Range { lo: a, hi: b }, x)),
+            #[trigger] mem(spliced(s, i, j, seq![r]), x) <==> (mem(s, x) || in_range(Range { lo: a, hi: b }, x)),
 {
-    lemma_splice_valid(s, i, j, r);
+    let mid = seq![r];
+    lemma_splice_valid(s, i, j, mid);
     assert forall|x: T|
-        #[trigger] mem(spliced(s, i, j, r), x) <==> (mem(s, x) || in_range(Range { lo: a, hi: b }, x)) by {
+        #[trigger] mem(spliced(s, i, j, mid), x) <==> (mem(s, x) || in_range(Range { lo: a, hi: b }, x)) by {
         assert(in_range(Range { lo: r.lo, hi: r.hi }, x) <==> (in_range(Range { lo: a, hi: b }, x)
             || mem_between(s, i, j, x)));
-        lemma_splice_mem(s, i, j, a, b, r, x);
+        lemma_splice_mem(s, i, j, mid, x);
+        lemma_mem_split(s, i, j, x);
+        reveal(mem);
+        if in_range(r, x) {
+            assert(0 <= 0 < mid.len() && in_range(mid[0], x));
+        }
     }
 }
 
-proof fn lemma_spliced_index<T>(s: Seq<Range<T>>, i: int, j: int, r: Range<T>, p: int)
-    requires
-        0 <= i <= j <= s.len(),
-        0 <= p < i + 1 + s.len() - j,
-    ensures
-        spliced(s, i, j, r).len() == i + 1 + s.len() - j,
-        spliced(s, i, j, r)[p] == if p < i { s[p] } else if p == i { r } else { s[p - i - 1 + j] },
-{
-}
-
-proof fn lemma_splice_valid<T: Ord>(s: Seq<Range<T>>, i: int, j: int, r: Range<T>)
+/// Replacing `s[i..j]`, the ranges that meet `[a, b)`, by what is left of
+/// them keeps the set valid, and removes exactly the values of `[a, b)`.
+pub proof fn lemma_remove<T: Ord>(s: Seq<Range<T>>, i: int, j: int, a: T, b: T)
     requires
         obeys_cmp::<T>(),
         valid(s),
-        0 <= i <= j <= s.len(),
-        lt(r.lo, r.hi),
-        i > 0 ==> lt(s[i - 1].hi, r.lo),
-        j < s.len() ==> lt(r.hi, s[j].lo),
+        lt(a, b),
+        is_first_ending(s, a, i),
+        i <= j <= s.len(),
+        forall|k: int| i <= k < j ==> lt(#[trigger] s[k].lo, b),
+        j < s.len() ==> le(b, s[j].lo),
     ensures
-        valid(spliced(s, i, j, r)),
+        valid(spliced(s, i, j, trimmed(s, i, j, a, b))),
+        forall|x: T|
+            #[trigger] mem(spliced(s, i, j, trimmed(s, i, j, a, b)), x) <==> (mem(s, x)
+                && !in_range(Range { lo: a, hi: b }, x)),
 {
-    let t = spliced(s, i, j, r);
-    assert forall|p: int| #![trigger t[p]] 0 <= p < t.len() implies lt(t[p].lo, t[p].hi) by {
-        lemma_spliced_index(s, i, j, r, p);
+    let mid = trimmed(s, i, j, a, b);
+    if i < j {
+        assert(le(a, s[i].hi));
+        assert(lt(s[j - 1].lo, b));
     }
-    assert forall|p: int| #![trigger t[p]] 0 <= p < t.len() - 1 implies lt(t[p].hi, t[p + 1].lo) by {
-        lemma_spliced_index(s, i, j, r, p);
-        lemma_spliced_index(s, i, j, r, p + 1);
+    if i > 0 && j < s.len() {
+        lemma_valid_ordered(s, i - 1, j);
+    }
+    if i > 0 && i < s.len() {
+        lemma_valid_ordered(s, i - 1, i);
+    }
+    if 0 < j < s.len() {
+        lemma_valid_ordered(s, j - 1, j);
+    }
+    if i > 0 {
+        assert(lt(s[i - 1].hi, a));
+    }
+    lemma_splice_valid(s, i, j, mid);
+    assert forall|x: T|
+        #[trigger] mem(spliced(s, i, j, mid), x) <==> (mem(s, x) && !in_range(Range { lo: a, hi: b }, x)) by {
+        lemma_splice_mem(s, i, j, mid, x);
+        lemma_mem_split(s, i, j, x);
+        lemma_trimmed_mem(s, i, j, a, b, x);
+        reveal(mem_between);
+        // Ranges before i end before a; ranges from j on start at b or later.
+        if mem_between(s, 0, i, x) {
+            let k = choose|k: int| 0 <= k < i && #[trigger] in_range(s[k], x);
+            assert(lt(s[k].hi, a));
+        }
+        if mem_between(s, j, s.len() as int, x) {
+            let k = choose|k: int| j <= k < s.len() && #[trigger] in_range(s[k], x);
+            if k > j {
+                lemma_valid_ordered(s, j, k);
+                assert(lt(s[j].lo, s[j].hi));
+            }
+        }
     }
 }
 
-proof fn lemma_splice_mem<T: Ord>(s: Seq<Range<T>>, i: int, j: int, a: T, b: T, r: Range<T>, x: T)
+/// `x` is in what `remove_range` keeps of `s[i..j]` iff it is in one of
+/// them and not in `[a, b)`.
+proof fn lemma_trimmed_mem<T: Ord>(s: Seq<Range<T>>, i: int, j: int, a: T, b: T, x: T)
     requires
         obeys_cmp::<T>(),
         valid(s),
-        0 <= i <= j <= s.len(),
-        le(r.lo, a) && lt(a, b) && le(b, r.hi),
-        in_range(r, x) <==> (in_range(Range { lo: a, hi: b }, x) || mem_between(s, i, j, x)),
+        lt(a, b),
+        is_first_ending(s, a, i),
+        i <= j <= s.len(),
+        forall|k: int| i <= k < j ==> lt(#[trigger] s[k].lo, b),
     ensures
-        mem(spliced(s, i, j, r), x) <==> (mem(s, x) || in_range(Range { lo: a, hi: b }, x)),
+        mem(trimmed(s, i, j, a, b), x) <==> (mem_between(s, i, j, x) && !in_range(Range { lo: a, hi: b }, x)),
 {
     reveal(mem);
     reveal(mem_between);
-    let t = spliced(s, i, j, r);
+    let mid = trimmed(s, i, j, a, b);
+    if i < j {
+        let left = if lt(s[i].lo, a) { seq![Range { lo: s[i].lo, hi: a }] } else { seq![] };
+        let right = if lt(b, s[j - 1].hi) { seq![Range { lo: b, hi: s[j - 1].hi }] } else { seq![] };
+        assert(mid == left + right);
+        assert(le(a, s[i].hi));
+        assert(lt(s[j - 1].lo, b));
+        if mem(mid, x) {
+            let p = choose|p: int| 0 <= p < mid.len() && #[trigger] in_range(mid[p], x);
+            if p < left.len() {
+                assert(in_range(s[i], x));
+            } else {
+                assert(in_range(s[j - 1], x));
+            }
+        }
+        if mem_between(s, i, j, x) && !in_range(Range { lo: a, hi: b }, x) {
+            let k = choose|k: int| i <= k < j && #[trigger] in_range(s[k], x);
+            if lt(x, a) {
+                // Only s[i] reaches below a: later ranges start after s[i].hi >= a.
+                if k > i {
+                    lemma_valid_ordered(s, i, k);
+                }
+                assert(in_range(mid[0], x));
+            } else {
+                // Only s[j - 1] reaches b: earlier ranges end before s[j - 1].lo < b.
+                if k < j - 1 {
+                    lemma_valid_ordered(s, k, j - 1);
+                    assert(lt(s[j - 1].lo, s[j - 1].hi));
+                }
+                assert(in_range(mid[mid.len() - 1], x));
+            }
+        }
+    } else {
+        if mem_between(s, i, j, x) {
+            let k = choose|k: int| i <= k < j && #[trigger] in_range(s[k], x);
+        }
+    }
+}
+
+/// `mem` splits at `i <= j` into before `i`, `[i, j)` and from `j` on.
+proof fn lemma_mem_split<T: Ord>(s: Seq<Range<T>>, i: int, j: int, x: T)
+    requires
+        0 <= i <= j <= s.len(),
+    ensures
+        mem(s, x) <==> (mem_between(s, 0, i, x) || mem_between(s, i, j, x) || mem_between(s, j, s.len() as int, x)),
+{
+    reveal(mem);
+    reveal(mem_between);
+    if mem(s, x) {
+        let k = choose|k: int| 0 <= k < s.len() && #[trigger] in_range(s[k], x);
+        if k < i {
+            assert(0 <= k < i && in_range(s[k], x));
+        } else if k < j {
+            assert(i <= k < j && in_range(s[k], x));
+        } else {
+            assert(j <= k < s.len() && in_range(s[k], x));
+        }
+    }
+}
+
+proof fn lemma_spliced_index<T>(s: Seq<Range<T>>, i: int, j: int, mid: Seq<Range<T>>, p: int)
+    requires
+        0 <= i <= j <= s.len(),
+        0 <= p < i + mid.len() + s.len() - j,
+    ensures
+        spliced(s, i, j, mid).len() == i + mid.len() + s.len() - j,
+        spliced(s, i, j, mid)[p] == if p < i {
+            s[p]
+        } else if p < i + mid.len() {
+            mid[p - i]
+        } else {
+            s[p - i - mid.len() + j]
+        },
+{
+}
+
+/// Replacing `s[i..j]` by the valid `mid` keeps `s` valid, when `mid` fits
+/// between `s[i - 1]` and `s[j]`.
+proof fn lemma_splice_valid<T: Ord>(s: Seq<Range<T>>, i: int, j: int, mid: Seq<Range<T>>)
+    requires
+        obeys_cmp::<T>(),
+        valid(s),
+        valid(mid),
+        0 <= i <= j <= s.len(),
+        i > 0 && mid.len() > 0 ==> lt(s[i - 1].hi, mid[0].lo),
+        j < s.len() && mid.len() > 0 ==> lt(mid[mid.len() - 1].hi, s[j].lo),
+        i > 0 && j < s.len() && mid.len() == 0 ==> lt(s[i - 1].hi, s[j].lo),
+    ensures
+        valid(spliced(s, i, j, mid)),
+{
+    let t = spliced(s, i, j, mid);
+    assert forall|p: int| #![trigger t[p]] 0 <= p < t.len() implies lt(t[p].lo, t[p].hi) by {
+        lemma_spliced_index(s, i, j, mid, p);
+    }
+    let m = mid.len();
+    assert forall|p: int| #![trigger t[p]] 0 <= p < t.len() - 1 implies lt(t[p].hi, t[p + 1].lo) by {
+        lemma_spliced_index(s, i, j, mid, p);
+        lemma_spliced_index(s, i, j, mid, p + 1);
+        // Where p and p + 1 fall: both in one part, or across a seam.
+        if p + 1 < i {
+            assert(lt(s[p].hi, s[p + 1].lo));
+        } else if p + 1 == i {
+            if m == 0 {
+                assert(t[p + 1] == s[j]);
+            }
+        } else if p + 1 < i + m {
+            assert(lt(mid[p - i].hi, mid[p - i + 1].lo));
+        } else if p + 1 == i + m && m > 0 {
+            assert(t[p] == mid[m - 1] && t[p + 1] == s[j]);
+        } else {
+            assert(lt(s[p - i - m + j].hi, s[p - i - m + j + 1].lo));
+        }
+    }
+}
+
+/// `x` is in the spliced ranges iff it is in `s` before `i`, in `mid`, or
+/// in `s` from `j` on.
+proof fn lemma_splice_mem<T: Ord>(s: Seq<Range<T>>, i: int, j: int, mid: Seq<Range<T>>, x: T)
+    requires
+        0 <= i <= j <= s.len(),
+    ensures
+        mem(spliced(s, i, j, mid), x) <==> (mem_between(s, 0, i, x) || mem(mid, x)
+            || mem_between(s, j, s.len() as int, x)),
+{
+    reveal(mem);
+    reveal(mem_between);
+    let t = spliced(s, i, j, mid);
     if mem(t, x) {
         let p = choose|p: int| 0 <= p < t.len() && #[trigger] in_range(t[p], x);
-        lemma_spliced_index(s, i, j, r, p);
+        lemma_spliced_index(s, i, j, mid, p);
         if p < i {
-            assert(in_range(s[p], x));
-        } else if p == i {
-            if !in_range(Range { lo: a, hi: b }, x) {
-                let k = choose|k: int| i <= k < j && #[trigger] in_range(s[k], x);
-                assert(in_range(s[k], x));
-            }
+            assert(0 <= p < i && in_range(s[p], x));
+        } else if p < i + mid.len() {
+            assert(0 <= p - i < mid.len() && in_range(mid[p - i], x));
         } else {
-            assert(in_range(s[p - i - 1 + j], x));
+            assert(j <= p - i - mid.len() + j < s.len() && in_range(s[p - i - mid.len() + j], x));
         }
     }
-    if mem(s, x) {
-        let q = choose|q: int| 0 <= q < s.len() && #[trigger] in_range(s[q], x);
-        if q < i {
-            lemma_spliced_index(s, i, j, r, q);
-            assert(in_range(t[q], x));
-        } else if q < j {
-            assert(i <= q < j && in_range(s[q], x));
-            lemma_spliced_index(s, i, j, r, i);
-            assert(in_range(t[i], x));
-        } else {
-            lemma_spliced_index(s, i, j, r, q - j + i + 1);
-            assert(in_range(t[q - j + i + 1], x));
-        }
+    if mem_between(s, 0, i, x) {
+        let q = choose|q: int| 0 <= q < i && #[trigger] in_range(s[q], x);
+        lemma_spliced_index(s, i, j, mid, q);
+        assert(in_range(t[q], x));
     }
-    if in_range(Range { lo: a, hi: b }, x) {
-        lemma_spliced_index(s, i, j, r, i);
-        assert(in_range(t[i], x));
+    if mem(mid, x) {
+        let q = choose|q: int| 0 <= q < mid.len() && #[trigger] in_range(mid[q], x);
+        lemma_spliced_index(s, i, j, mid, q + i);
+        assert(in_range(t[q + i], x));
+    }
+    if mem_between(s, j, s.len() as int, x) {
+        let q = choose|q: int| j <= q < s.len() && #[trigger] in_range(s[q], x);
+        lemma_spliced_index(s, i, j, mid, q - j + i + mid.len());
+        assert(in_range(t[q - j + i + mid.len()], x));
     }
 }
 
