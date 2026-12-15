@@ -12,3 +12,4 @@ standard axioms: propext, Classical.choice, Quot.sound. -/
 #print axioms playground.insert_sorted_post_unique
 #print axioms playground.IntervalSet.contains.spec
 #print axioms playground.IntervalSet.insert_range.spec
+#print axioms playground.LawfulOrd.u32

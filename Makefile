@@ -48,7 +48,7 @@ verify:
 
 # Expected to fail: five unprovable goals, one per bug.
 demo:
-	-$(LAKE) build PlaygroundBuggy 2>&1 | grep -E -A30 '^error: .*scalar_tac' | grep -E '^error:|^⊢'
+	-$(LAKE) build PlaygroundBuggy 2>&1 | grep -E -A30 '^error: .*(scalar_tac|order) failed' | grep -E '^error:|^⊢'
 	cd demo && cargo run -q --example counterexamples
 	cd demo && cargo run -q --release --example race
 
@@ -58,7 +58,7 @@ check-fresh: extract
 
 DEMO_BUGS := 5
 demo-check:
-	@n=$$($(LAKE) build PlaygroundBuggy 2>&1 | grep -c '^error: .*scalar_tac failed'); \
+	@n=$$($(LAKE) build PlaygroundBuggy 2>&1 | grep -c -E '^error: .*(scalar_tac|order) failed'); \
 	  echo "demo: $$n unprovable goals (expected $(DEMO_BUGS))"; test "$$n" -eq $(DEMO_BUGS)
 
 VERUS_VERSION := $(shell cat verus/verus-version)

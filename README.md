@@ -311,13 +311,22 @@ the spec tests.
 
 ## A type with invariants: `IntervalSet`
 
-`src/interval_set.rs` is a set of `u32` stored as half-open ranges that are
-non-empty, sorted, and neither overlap nor touch. Lean
+`src/interval_set.rs` is a set of values of any `T: Ord + Copy`, stored as
+half-open ranges that are non-empty, sorted, and neither overlap nor touch. Lean
 (`lean/Playground/IntervalSet.lean`) and Verus (`verus/interval_set.rs`)
 both prove that `contains(x)` is exactly membership, and that
 `insert_range(a, b)` keeps the three invariants and adds exactly `[a, b)`.
-Gobra could not verify the Go version (`go/intervalset/`); see
-[EVALUATION.md](EVALUATION.md).
+Gobra could not verify the Go version (`go/intervalset/`, on `uint32`);
+see [EVALUATION.md](EVALUATION.md).
+
+Both proofs are generic, and state what they need from `T`'s `Ord`:
+- **Lean:** any `T` with a `LinearOrder`, under `LawfulOrd ord`: the Rust
+  instance's `<`, `<=`, `>`, `>=` compute that order. `LawfulOrd.u32`
+  proves it for `u32`.
+- **Verus:** `obeys_cmp::<T>()`, vstd's statement that `T`'s comparisons are
+  a total order, which vstd proves for the integer types. It is part of the
+  type invariant, so only `new` requires it. The order laws the proofs use
+  are proved once, in `verus/interval_set/order.rs`.
 
 In Verus, `verus/interval_set.rs` keeps only the code, its contracts and
 loop invariants; each proof step is a one-line call to a lemma in
@@ -348,11 +357,12 @@ verus/lib.rs                     the same functions and specs, verified with Ver
 verus/concurrent.rs              threads sharing the sorted Vec behind a lock with an invariant
 verus/spec_checks.rs             checks on the Verus specs
 verus/demo.rs                    the original buggy code under the Verus specs, and a racy insert
-src/interval_set.rs              IntervalSet: a set of u32 as sorted, disjoint ranges
+src/interval_set.rs              IntervalSet<T>: a set as sorted, disjoint ranges
 demo/src/interval_set.rs         its buggy version
 lean/Playground/IntervalSet.lean its Lean specs and proofs
 verus/interval_set.rs            its Verus code and contracts…
 verus/interval_set/proofs.rs     …and the lemmas that prove them
+verus/interval_set/order.rs      T's order, and the laws of a total order proved for it
 verus/demo_interval_set.rs       the buggy version under the same contracts
 go/intervalset/intervalset.go    the Go version: Gobra could not verify it
 verus/verus-version              the Verus release used locally and in CI

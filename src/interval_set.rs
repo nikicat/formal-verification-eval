@@ -1,4 +1,5 @@
-//! A set of `u32` values, stored as ranges.
+//! A set of values of any totally ordered type `T` (integers, for
+//! example), stored as ranges.
 //!
 //! The ranges are half-open (`[lo, hi)`), and the set keeps three
 //! invariants, which together make the representation of every set unique:
@@ -7,34 +8,35 @@
 //! 2. the ranges are sorted;
 //! 3. they neither overlap nor touch: `ranges[i].hi < ranges[i + 1].lo`.
 //!
-//! Because ranges are half-open with `u32` ends, `u32::MAX` itself can never
-//! be in the set.
+//! Only comparisons are used on `T`, never arithmetic. Because ranges are
+//! half-open, the largest value of `T` (`u32::MAX`, say) can never be in
+//! the set.
 
 /// The half-open range `[lo, hi)`.
 #[derive(Clone, Copy)]
 #[cfg_attr(test, derive(Debug, PartialEq, Eq))]
-pub struct Range {
-    pub lo: u32,
-    pub hi: u32,
+pub struct Range<T> {
+    pub lo: T,
+    pub hi: T,
 }
 
-pub struct IntervalSet {
-    ranges: Vec<Range>,
+pub struct IntervalSet<T> {
+    ranges: Vec<Range<T>>,
 }
 
-impl IntervalSet {
-    pub fn new() -> IntervalSet {
+impl<T: Ord + Copy> IntervalSet<T> {
+    pub fn new() -> IntervalSet<T> {
         IntervalSet { ranges: Vec::new() }
     }
 
     /// The ranges, in order.
-    pub fn ranges(&self) -> &[Range] {
+    pub fn ranges(&self) -> &[Range<T>] {
         &self.ranges
     }
 
     /// The index of the first range with `hi >= x`, or the number of ranges.
     /// Every range before it ends before `x`.
-    fn first_ending_at_or_after(&self, x: u32) -> usize {
+    fn first_ending_at_or_after(&self, x: T) -> usize {
         let mut lo = 0;
         let mut hi = self.ranges.len();
         while lo < hi {
@@ -49,7 +51,7 @@ impl IntervalSet {
     }
 
     /// Whether `x` is in the set.
-    pub fn contains(&self, x: u32) -> bool {
+    pub fn contains(&self, x: T) -> bool {
         let i = self.first_ending_at_or_after(x);
         // Ranges before i end before x; ranges after i start after
         // ranges[i].hi >= x. Only ranges[i] can contain x.
@@ -57,7 +59,7 @@ impl IntervalSet {
     }
 
     /// Adds every value of `[a, b)` to the set.
-    pub fn insert_range(&mut self, a: u32, b: u32) {
+    pub fn insert_range(&mut self, a: T, b: T) {
         if a >= b {
             return;
         }
@@ -93,7 +95,7 @@ impl IntervalSet {
     }
 }
 
-impl Default for IntervalSet {
+impl<T: Ord + Copy> Default for IntervalSet<T> {
     fn default() -> Self {
         Self::new()
     }

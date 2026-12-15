@@ -9,7 +9,7 @@ fn main() {
     }
     println!("lower_bound([1,3,5], 9) = {:?} (want 3)", lower_bound(&[1, 3, 5], 9));
     println!("lower_bound([], 1) = {:?}", catch_unwind(|| lower_bound(&[], 1)).map_err(|_| "panic"));
-    let mut s = IntervalSet::new();
+    let mut s = IntervalSet::<u32>::new();
     s.insert_range(5, 10);
     s.insert_range(0, 5);
     let r: Vec<_> = s.ranges().iter().map(|r| (r.lo, r.hi)).collect();

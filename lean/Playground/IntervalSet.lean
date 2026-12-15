@@ -6,34 +6,50 @@ namespace playground
 
 /-! # `IntervalSet`
 
-A set of `u32` values stored as a `Vec` of half-open ranges `[lo, hi)`.
+A set of values of a totally ordered type `T`, stored as a `Vec` of
+half-open ranges `[lo, hi)`.
 
 Invariant (`Valid`): every range is non-empty, and each ends before the
 next one starts, so the ranges are sorted and neither overlap nor touch.
 
 Specs: `contains x` returns whether `x` is in one of the ranges, and
 `insert_range a b` keeps the invariant and adds exactly `[a, b)`.
+
+The Rust code is generic over `T: Ord + Copy`; Aeneas passes the `Ord`
+instance as an argument. The specs hold for any `T` with a linear order
+(`LinearOrder T`) that the instance's comparisons compute (`LawfulOrd`).
+Index arithmetic is on `Nat` (`omega`, `scalar_tac`); facts about values
+are closed by Mathlib's `order` tactic.
 -/
 
 open interval_set
 
-instance : Inhabited Range := ⟨⟨0#u32, 0#u32⟩⟩
+variable {T : Type} [LinearOrder T] [Inhabited T]
+
+/-- The Rust `Ord` instance computes `T`'s order. -/
+structure LawfulOrd (ord : core.cmp.Ord T) : Prop where
+  lt : ∀ a b : T, ord.partialOrdInst.lt a b = ok (decide (a < b))
+  le : ∀ a b : T, ord.partialOrdInst.le a b = ok (decide (a ≤ b))
+  gt : ∀ a b : T, ord.partialOrdInst.gt a b = ok (decide (b < a))
+  ge : ∀ a b : T, ord.partialOrdInst.ge a b = ok (decide (b ≤ a))
+
+instance : Inhabited (Range T) := ⟨⟨default, default⟩⟩
 
 /-- The invariant. -/
-def Valid (l : List Range) : Prop :=
-  (∀ i, i < l.length → l[i]!.lo.val < l[i]!.hi.val) ∧
-  (∀ i, i + 1 < l.length → l[i]!.hi.val < l[i + 1]!.lo.val)
+def Valid (l : List (Range T)) : Prop :=
+  (∀ i, i < l.length → l[i]!.lo < l[i]!.hi) ∧
+  (∀ i, i + 1 < l.length → l[i]!.hi < l[i + 1]!.lo)
 
 /-- `x` is in one of the ranges `l[i]`, `i ≤ k < j`. -/
-def MemBetween (l : List Range) (i j : Nat) (x : Nat) : Prop :=
-  ∃ k, i ≤ k ∧ k < j ∧ k < l.length ∧ l[k]!.lo.val ≤ x ∧ x < l[k]!.hi.val
+def MemBetween (l : List (Range T)) (i j : Nat) (x : T) : Prop :=
+  ∃ k, i ≤ k ∧ k < j ∧ k < l.length ∧ l[k]!.lo ≤ x ∧ x < l[k]!.hi
 
 /-- `x` is in the set. -/
-def Mem (l : List Range) (x : Nat) : Prop := MemBetween l 0 l.length x
+def Mem (l : List (Range T)) (x : T) : Prop := MemBetween l 0 l.length x
 
 /-- In a valid list, every range ends before any later one starts. -/
-theorem Valid.hi_lt_lo {l : List Range} (h : Valid l) :
-    ∀ i j, i < j → j < l.length → l[i]!.hi.val < l[j]!.lo.val := by
+theorem Valid.hi_lt_lo {l : List (Range T)} (h : Valid l) :
+    ∀ i j, i < j → j < l.length → l[i]!.hi < l[j]!.lo := by
   intro i j hij hj
   induction j with
   | zero => omega
@@ -43,77 +59,92 @@ theorem Valid.hi_lt_lo {l : List Range} (h : Valid l) :
     · subst hji; exact h2
     · have := ih (by omega) (by omega)
       have := h.1 j (by omega)
-      omega
+      order
 
 /-- The index of the first range that ends at or after `x`. -/
-def IsFirstEnding (l : List Range) (x : Nat) (r : Nat) : Prop :=
+def IsFirstEnding (l : List (Range T)) (x : T) (r : Nat) : Prop :=
   r ≤ l.length ∧
-  (∀ i, i < r → l[i]!.hi.val < x) ∧
-  (∀ i, r ≤ i → i < l.length → x ≤ l[i]!.hi.val)
+  (∀ i, i < r → l[i]!.hi < x) ∧
+  (∀ i, r ≤ i → i < l.length → x ≤ l[i]!.hi)
 
-def first_ending_inv (l : List Range) (x : Nat) (lo hi : Nat) : Prop :=
+def first_ending_inv (l : List (Range T)) (x : T) (lo hi : Nat) : Prop :=
   lo ≤ hi ∧ hi ≤ l.length ∧
-  (∀ i, i < lo → l[i]!.hi.val < x) ∧
-  (∀ i, hi ≤ i → i < l.length → x ≤ l[i]!.hi.val)
+  (∀ i, i < lo → l[i]!.hi < x) ∧
+  (∀ i, hi ≤ i → i < l.length → x ≤ l[i]!.hi)
 
 set_option linter.unusedTactic false in
 set_option linter.unreachableTactic false in
-theorem IntervalSet.first_ending_at_or_after_loop.spec (v : alloc.vec.Vec Range) (x : U32)
-    (hv : Valid v.val) (lo hi : Usize) (h : first_ending_inv v.val x.val lo.val hi.val) :
-    IntervalSet.first_ending_at_or_after_loop v x lo hi ⦃ r => IsFirstEnding v.val x.val r.val ⦄ := by
+theorem IntervalSet.first_ending_at_or_after_loop.spec (ord : core.cmp.Ord T)
+    (cp : core.marker.Copy T) (ho : LawfulOrd ord) (v : alloc.vec.Vec (Range T)) (x : T)
+    (hv : Valid v.val) (lo hi : Usize) (h : first_ending_inv v.val x lo.val hi.val) :
+    IntervalSet.first_ending_at_or_after_loop ord cp v x lo hi
+      ⦃ r => IsFirstEnding v.val x r.val ⦄ := by
   unfold IntervalSet.first_ending_at_or_after_loop
   apply loop.spec_decr_nat (fun p => p.2.val - p.1.val)
-    (fun p => first_ending_inv v.val x.val p.1.val p.2.val) _ _ _ ?_ h
+    (fun p => first_ending_inv v.val x p.1.val p.2.val) _ _ _ ?_ h
   clear h
-  rintro ⟨lo, hi⟩ hinv
-  simp only [first_ending_inv] at hinv
+  rintro ⟨lo, hi⟩ ⟨hlohi, hhil, hbelow, habove⟩
+  simp only at hlohi hhil hbelow habove
   unfold IntervalSet.first_ending_at_or_after_loop.body
+  simp only [ho.lt]
   step*
   all_goals
-    simp only [first_ending_inv, IsFirstEnding, ← getElem!_pos] at *
+    simp only [first_ending_inv, IsFirstEnding, ← getElem!_pos, decide_eq_true_eq] at *
     split_conjs
+  all_goals subst_vars
   all_goals first
     | scalar_tac
-    | grind
     | (intro i hi
        have hm : mid.val < v.val.length := by scalar_tac
-       have hx : r.hi.val < x.val := by scalar_tac
        have h1 := hv.1 mid.val hm
-       subst r_post
        by_cases hi' : i = mid.val
-       · subst hi'; exact hx
-       · have := hv.hi_lt_lo i mid.val (by scalar_tac) hm; omega)
-    | (intro i hi hi2; have := hv.hi_lt_lo mid.val i; have := hv.1 i; grind)
+       · subst hi'; assumption
+       · have := hv.hi_lt_lo i mid.val (by scalar_tac) hm; order)
+    | (intro i hi hi2
+       have hm : mid.val < v.val.length := by scalar_tac
+       by_cases hi' : i = mid.val
+       · subst hi'; order
+       · have := hv.hi_lt_lo mid.val i (by scalar_tac) hi2
+         have := hv.1 i hi2
+         have := hv.1 mid.val hm
+         order)
+    | (intro i h1 h2; exact habove i (by scalar_tac) h2)
+    | (intro i h1; exact hbelow i (by scalar_tac))
     | fail "first_ending_at_or_after: no proof for this part"
 
-theorem IntervalSet.first_ending_at_or_after.spec (self : IntervalSet) (x : U32)
+theorem IntervalSet.first_ending_at_or_after.spec (ord : core.cmp.Ord T)
+    (cp : core.marker.Copy T) (ho : LawfulOrd ord) (self : IntervalSet T) (x : T)
     (hv : Valid self.ranges.val) :
-    IntervalSet.first_ending_at_or_after self x ⦃ r => IsFirstEnding self.ranges.val x.val r.val ⦄ := by
+    IntervalSet.first_ending_at_or_after ord cp self x
+      ⦃ r => IsFirstEnding self.ranges.val x r.val ⦄ := by
   unfold IntervalSet.first_ending_at_or_after
-  apply IntervalSet.first_ending_at_or_after_loop.spec _ _ hv
+  apply IntervalSet.first_ending_at_or_after_loop.spec _ _ ho _ _ hv
   refine ⟨by simp, by scalar_tac, by simp, ?_⟩
   intro i h1 h2; scalar_tac
 
 /-- Only the first range that ends at or after `x` can contain `x`. -/
-theorem Valid.mem_iff {l : List Range} {x i : Nat} (hv : Valid l) (hi : IsFirstEnding l x i) :
-    Mem l x ↔ i < l.length ∧ l[i]!.lo.val ≤ x ∧ x < l[i]!.hi.val := by
+theorem Valid.mem_iff {l : List (Range T)} {x : T} {i : Nat} (hv : Valid l)
+    (hi : IsFirstEnding l x i) :
+    Mem l x ↔ i < l.length ∧ l[i]!.lo ≤ x ∧ x < l[i]!.hi := by
   obtain ⟨hle, hlt, hge⟩ := hi
   constructor
   · rintro ⟨k, -, hk, -, hlo, hhi⟩
     rcases Nat.lt_trichotomy k i with h | rfl | h
-    · have := hlt k h; omega
+    · have := hlt k h; order
     · exact ⟨hk, hlo, hhi⟩
     · have := hv.hi_lt_lo i k h hk
       have := hge i (by omega) (by omega)
-      omega
+      order
   · rintro ⟨h1, h2, h3⟩
     exact ⟨i, by omega, h1, h1, h2, h3⟩
 
-theorem IntervalSet.contains.spec (self : IntervalSet) (x : U32) (hv : Valid self.ranges.val) :
-    IntervalSet.contains self x ⦃ b => (b = true ↔ Mem self.ranges.val x.val) ⦄ := by
+theorem IntervalSet.contains.spec (ord : core.cmp.Ord T) (cp : core.marker.Copy T)
+    (ho : LawfulOrd ord) (self : IntervalSet T) (x : T) (hv : Valid self.ranges.val) :
+    IntervalSet.contains ord cp self x ⦃ b => (b = true ↔ Mem self.ranges.val x) ⦄ := by
   unfold IntervalSet.contains
-  step with IntervalSet.first_ending_at_or_after.spec as ⟨ i, hi ⟩
+  step with IntervalSet.first_ending_at_or_after.spec ord cp ho as ⟨ i, hi ⟩
   rw [hv.mem_iff hi]
+  simp only [ho.lt, ho.le]
   step*
   all_goals simp only [← getElem!_pos] at *
   all_goals subst_vars
@@ -123,14 +154,15 @@ theorem IntervalSet.contains.spec (self : IntervalSet) (x : U32) (hv : Valid sel
 
 /-- Invariant of the merge loop: `[lo, hi)` is exactly `[a, b)` together with
 the ranges `l[i..j]`. -/
-def merge_inv (l : List Range) (i : Nat) (a b : Nat) (lo hi j : Nat) : Prop :=
+def merge_inv (l : List (Range T)) (i : Nat) (a b : T) (lo hi : T) (j : Nat) : Prop :=
   i ≤ j ∧ j ≤ l.length ∧ lo ≤ a ∧ a < b ∧ b ≤ hi ∧
-  (lo = a ∨ (i < j ∧ i < l.length ∧ lo = l[i]!.lo.val)) ∧
-  (hi = b ∨ ∃ k, i ≤ k ∧ k < j ∧ k < l.length ∧ hi = l[k]!.hi.val) ∧
+  (lo = a ∨ (i < j ∧ i < l.length ∧ lo = l[i]!.lo)) ∧
+  (hi = b ∨ ∃ k, i ≤ k ∧ k < j ∧ k < l.length ∧ hi = l[k]!.hi) ∧
   (∀ x, (lo ≤ x ∧ x < hi) ↔ (a ≤ x ∧ x < b) ∨ MemBetween l i j x)
 
-theorem MemBetween.step {l : List Range} {i j x : Nat} (hj : j < l.length) (hij : i ≤ j) :
-    MemBetween l i (j + 1) x ↔ MemBetween l i j x ∨ (l[j]!.lo.val ≤ x ∧ x < l[j]!.hi.val) := by
+theorem MemBetween.step {l : List (Range T)} {i j : Nat} {x : T} (hj : j < l.length)
+    (hij : i ≤ j) :
+    MemBetween l i (j + 1) x ↔ MemBetween l i j x ∨ (l[j]!.lo ≤ x ∧ x < l[j]!.hi) := by
   constructor
   · rintro ⟨k, h1, h2, h3, h4, h5⟩
     by_cases hk : k = j
@@ -140,20 +172,22 @@ theorem MemBetween.step {l : List Range} {i j x : Nat} (hj : j < l.length) (hij 
     · exact ⟨k, h1, by omega, h3, h4, h5⟩
     · exact ⟨j, hij, by omega, hj, h4, h5⟩
 
-theorem merge_inv.step {l : List Range} {i a b lo hi j : Nat} (hv : Valid l)
-    (hge : ∀ k, i ≤ k → k < l.length → a ≤ l[k]!.hi.val)
-    (h : merge_inv l i a b lo hi j) (hj : j < l.length) (hb : l[j]!.lo.val ≤ b) :
-    merge_inv l i a b (min lo l[j]!.lo.val) (max hi l[j]!.hi.val) (j + 1) := by
+/-- One merge step: range `j` overlaps or touches `[lo, hi)`, and the new
+bounds are `min lo l[j].lo` and `max hi l[j].hi`. -/
+theorem merge_inv.step {l : List (Range T)} {i : Nat} {a b lo hi : T} {j : Nat} (hv : Valid l)
+    (hge : ∀ k, i ≤ k → k < l.length → a ≤ l[k]!.hi)
+    (h : merge_inv l i a b lo hi j) (hj : j < l.length) (hb : l[j]!.lo ≤ b) :
+    merge_inv l i a b (min lo l[j]!.lo) (max hi l[j]!.hi) (j + 1) := by
   obtain ⟨h1, h2, h3, h4, h5, hlo, hhi, hmem⟩ := h
   have hj1 := hv.1 j hj
   have hja := hge j h1 hj
-  refine ⟨by omega, by omega, by omega, h4, by omega, ?_, ?_, ?_⟩
-  · by_cases hm : lo ≤ l[j]!.lo.val
-    · rw [Nat.min_eq_left hm]
+  refine ⟨by omega, by omega, by order, h4, by order, ?_, ?_, ?_⟩
+  · by_cases hm : lo ≤ l[j]!.lo
+    · rw [min_eq_left hm]
       rcases hlo with hlo | ⟨hl1, hl2, hl3⟩
       · exact Or.inl hlo
       · exact Or.inr ⟨by omega, hl2, hl3⟩
-    · rw [Nat.min_eq_right (by omega)]
+    · rw [min_eq_right (by order)]
       by_cases hij : i = j
       · subst hij; exact Or.inr ⟨by omega, hj, rfl⟩
       · -- A later range starts after the end of range i, and so after a.
@@ -161,83 +195,78 @@ theorem merge_inv.step {l : List Range} {i a b lo hi j : Nat} (hv : Valid l)
         have := hv.hi_lt_lo i j (by omega) hj
         have := hge i (le_refl _) (by omega)
         have := hv.1 i (by omega)
-        rcases hlo with hlo | ⟨-, -, hlo⟩ <;> omega
-  · by_cases hm : l[j]!.hi.val ≤ hi
-    · rw [Nat.max_eq_left hm]
+        rcases hlo with hlo | ⟨-, -, hlo⟩ <;> subst hlo <;> order
+  · by_cases hm : l[j]!.hi ≤ hi
+    · rw [max_eq_left hm]
       rcases hhi with hhi | ⟨k, hk1, hk2, hk3, hk4⟩
       · exact Or.inl hhi
       · exact Or.inr ⟨k, hk1, by omega, hk3, hk4⟩
-    · rw [Nat.max_eq_right (by omega)]
+    · rw [max_eq_right (by order)]
       exact Or.inr ⟨j, h1, by omega, hj, rfl⟩
   · intro x
-    rw [MemBetween.step hj h1]
-    have hx := hmem x
-    have e1 : min lo l[j]!.lo.val = lo ∨ min lo l[j]!.lo.val = l[j]!.lo.val := by omega
-    have e2 : max hi l[j]!.hi.val = hi ∨ max hi l[j]!.hi.val = l[j]!.hi.val := by omega
-    have e3 : min lo l[j]!.lo.val ≤ lo ∧ min lo l[j]!.lo.val ≤ l[j]!.lo.val := by omega
-    have e4 : hi ≤ max hi l[j]!.hi.val ∧ l[j]!.hi.val ≤ max hi l[j]!.hi.val := by omega
-    generalize min lo l[j]!.lo.val = lo' at *
-    generalize max hi l[j]!.hi.val = hi' at *
-    by_cases hm : MemBetween l i j x <;>
-      simp only [hm, or_true, true_or, or_false, false_or, iff_true] at hx ⊢ <;> omega
+    -- [lo, hi) and range j overlap or touch, so their union is [min, max).
+    have hu := Set.ext_iff.mp
+      (Set.Ico_union_Ico' (a := lo) (b := hi) (c := l[j]!.lo) (d := l[j]!.hi)
+        (by order) (by order)) x
+    simp only [Set.mem_union, Set.mem_Ico] at hu
+    rw [MemBetween.step hj h1, ← hu, hmem x, or_assoc]
 
 /-- When the merge loop stops, the merged range lies strictly between the
 ranges before `i` and the ranges from `j` on. -/
-theorem merge_inv.gaps {l : List Range} {i a b lo hi j : Nat} (hv : Valid l)
-    (hbefore : i > 0 → l[i - 1]!.hi.val < a)
-    (h : merge_inv l i a b lo hi j) (hstop : j < l.length → b < l[j]!.lo.val) :
-    (i > 0 → l[i - 1]!.hi.val < lo) ∧ (j < l.length → hi < l[j]!.lo.val) := by
+theorem merge_inv.gaps {l : List (Range T)} {i : Nat} {a b lo hi : T} {j : Nat} (hv : Valid l)
+    (hbefore : i > 0 → l[i - 1]!.hi < a)
+    (h : merge_inv l i a b lo hi j) (hstop : j < l.length → b < l[j]!.lo) :
+    (i > 0 → l[i - 1]!.hi < lo) ∧ (j < l.length → hi < l[j]!.lo) := by
   obtain ⟨h1, h2, h3, h4, h5, hlo, hhi, -⟩ := h
   constructor
   · intro hi0
     rcases hlo with hlo | ⟨-, hl2, hl3⟩
-    · have := hbefore hi0; omega
-    · have := hv.hi_lt_lo (i - 1) i (by omega) hl2; omega
+    · have := hbefore hi0; subst hlo; order
+    · have := hv.hi_lt_lo (i - 1) i (by omega) hl2
+      subst hl3; order
   · intro hj
     rcases hhi with hhi | ⟨k, hk1, hk2, hk3, hk4⟩
-    · have := hstop hj; omega
-    · have := hv.hi_lt_lo k j hk2 hj; omega
+    · have := hstop hj; subst hhi; order
+    · have := hv.hi_lt_lo k j hk2 hj; subst hk4; order
 
 set_option linter.unusedTactic false in
 set_option linter.unreachableTactic false in
 set_option linter.unnecessarySimpa false in
-theorem IntervalSet.insert_range_loop0.spec (self : IntervalSet) (a b lo hi : U32) (i j : Usize)
+theorem IntervalSet.insert_range_loop0.spec (ord : core.cmp.Ord T) (cp : core.marker.Copy T)
+    (ho : LawfulOrd ord) (self : IntervalSet T) (a b lo hi : T) (i j : Usize)
     (hv : Valid self.ranges.val)
-    (hge : ∀ k, i.val ≤ k → k < self.ranges.val.length → a.val ≤ self.ranges.val[k]!.hi.val)
-    (h : merge_inv self.ranges.val i.val a.val b.val lo.val hi.val j.val) :
-    IntervalSet.insert_range_loop0 self b lo hi j ⦃ r =>
-      r.1 = self.ranges ∧ merge_inv self.ranges.val i.val a.val b.val r.2.1.val r.2.2.1.val r.2.2.2.val ∧
-      (r.2.2.2.val < self.ranges.val.length → b.val < self.ranges.val[r.2.2.2.val]!.lo.val) ⦄ := by
+    (hge : ∀ k, i.val ≤ k → k < self.ranges.val.length → a ≤ self.ranges.val[k]!.hi)
+    (h : merge_inv self.ranges.val i.val a b lo hi j.val) :
+    IntervalSet.insert_range_loop0 ord cp self b lo hi j ⦃ r =>
+      r.1 = self.ranges ∧ merge_inv self.ranges.val i.val a b r.2.1 r.2.2.1 r.2.2.2.val ∧
+      (r.2.2.2.val < self.ranges.val.length → b < self.ranges.val[r.2.2.2.val]!.lo) ⦄ := by
   unfold IntervalSet.insert_range_loop0
   apply loop.spec_decr_nat (fun p => self.ranges.val.length - p.2.2.val)
-    (fun p => merge_inv self.ranges.val i.val a.val b.val p.1.val p.2.1.val p.2.2.val) _ _ _ ?_ h
+    (fun p => merge_inv self.ranges.val i.val a b p.1 p.2.1 p.2.2.val) _ _ _ ?_ h
   clear h
   rintro ⟨lo, hi, j⟩ hinv
   simp only at hinv
   unfold IntervalSet.insert_range_loop0.body
+  simp only [ho.lt, ho.le, ho.gt]
   step*
   all_goals try (split_ifs <;> step*)
-  all_goals simp only [← getElem!_pos] at *
+  all_goals simp only [← getElem!_pos, decide_eq_true_eq] at *
   all_goals subst_vars
   -- Continue: the invariant holds for the merged range, and j grew.
   all_goals first
     | (refine ⟨?_, by scalar_tac⟩
-       have hst := merge_inv.step hv hge hinv (by scalar_tac) (by scalar_tac)
-       first
-         | (rw [Nat.min_eq_right (by scalar_tac)] at hst)
-         | (rw [Nat.min_eq_left (by scalar_tac)] at hst)
-       first
-         | (rw [Nat.max_eq_right (by scalar_tac)] at hst)
-         | (rw [Nat.max_eq_left (by scalar_tac)] at hst)
-       simpa [*] using hst)
+       have hst := merge_inv.step hv hge hinv (by scalar_tac) (by assumption)
+       rw [show (j1 : Nat) = j.val + 1 by scalar_tac]
+       convert hst using 2 <;> simp only [min_def, max_def] <;> split_ifs <;> first | rfl | order)
     -- Exit: the next range starts after b, or there is none.
-    | exact ⟨hinv, fun _ => by scalar_tac⟩
+    | exact ⟨hinv, fun _ => by order⟩
     | exact ⟨hinv, fun h => absurd h (by scalar_tac)⟩
     | fail "insert_range merge loop: no proof for this part"
 
+omit [LinearOrder T] [Inhabited T] in
 /-- The first copy loop copies `v[0..i]`. -/
-theorem IntervalSet.insert_range_loop1.spec (v : alloc.vec.Vec Range) (i : Usize)
-    (out : alloc.vec.Vec Range) (k : Usize)
+theorem IntervalSet.insert_range_loop1.spec (v : alloc.vec.Vec (Range T)) (i : Usize)
+    (out : alloc.vec.Vec (Range T)) (k : Usize)
     (hi : i.val ≤ v.val.length) (hk : k.val ≤ i.val) (hout : out.val = v.val.take k.val) :
     IntervalSet.insert_range_loop1 v i out k ⦃ r => r.val = v.val.take i.val ⦄ := by
   unfold IntervalSet.insert_range_loop1
@@ -252,9 +281,10 @@ theorem IntervalSet.insert_range_loop1.spec (v : alloc.vec.Vec Range) (i : Usize
     rw [List.take_add_one]
     simp [List.getElem?_eq_getElem (show k.val < v.val.length by scalar_tac)]
 
+omit [LinearOrder T] [Inhabited T] in
 /-- The second copy loop appends `v[j..]`. -/
-theorem IntervalSet.insert_range_loop2.spec (v : alloc.vec.Vec Range)
-    (out : alloc.vec.Vec Range) (pre : List Range) (j k : Usize)
+theorem IntervalSet.insert_range_loop2.spec (v : alloc.vec.Vec (Range T))
+    (out : alloc.vec.Vec (Range T)) (pre : List (Range T)) (j k : Usize)
     (hjk : j.val ≤ k.val) (hk : k.val ≤ v.val.length)
     (hroom : pre.length + (v.val.length - j.val) ≤ Usize.max)
     (hout : out.val = pre ++ (v.val.drop j.val).take (k.val - j.val)) :
@@ -279,7 +309,8 @@ theorem IntervalSet.insert_range_loop2.spec (v : alloc.vec.Vec Range)
 
 /-! ### The new list -/
 
-theorem getElem!_splice (l : List Range) (i j : Nat) (r : Range) (p : Nat)
+omit [LinearOrder T] in
+theorem getElem!_splice (l : List (Range T)) (i j : Nat) (r : Range T) (p : Nat)
     (hi : i ≤ j) (_hj : j ≤ l.length) :
     (l.take i ++ r :: l.drop j)[p]! =
       if p < i then l[p]! else if p = i then r else l[p - i - 1 + j]! := by
@@ -292,16 +323,18 @@ theorem getElem!_splice (l : List Range) (i j : Nat) (r : Range) (p : Nat)
     simp only [show ¬ p - i = 0 by omega, ↓reduceIte, List.getElem?_drop]
     congr 2; omega
 
-theorem length_splice (l : List Range) (i j : Nat) (r : Range) (hi : i ≤ j) (hj : j ≤ l.length) :
+omit [LinearOrder T] [Inhabited T] in
+theorem length_splice (l : List (Range T)) (i j : Nat) (r : Range T) (hi : i ≤ j)
+    (hj : j ≤ l.length) :
     (l.take i ++ r :: l.drop j).length = i + 1 + (l.length - j) := by
   simp; omega
 
 /-- Replacing `l[i..j]` by `r` keeps the list valid, when `r` is non-empty
 and fits between `l[i - 1]` and `l[j]`. -/
-theorem Valid.splice {l : List Range} {i j : Nat} {r : Range} (hv : Valid l)
-    (hi : i ≤ j) (hj : j ≤ l.length) (hr : r.lo.val < r.hi.val)
-    (hbefore : i > 0 → l[i - 1]!.hi.val < r.lo.val)
-    (hafter : j < l.length → r.hi.val < l[j]!.lo.val) :
+theorem Valid.splice {l : List (Range T)} {i j : Nat} {r : Range T} (hv : Valid l)
+    (hi : i ≤ j) (hj : j ≤ l.length) (hr : r.lo < r.hi)
+    (hbefore : i > 0 → l[i - 1]!.hi < r.lo)
+    (hafter : j < l.length → r.hi < l[j]!.lo) :
     Valid (l.take i ++ r :: l.drop j) := by
   rw [Valid, length_splice _ _ _ _ hi hj]
   constructor
@@ -326,10 +359,10 @@ theorem Valid.splice {l : List Range} {i j : Nat} {r : Range} (hv : Valid l)
       rwa [show p - i - 1 + j + 1 = p + 1 - i - 1 + j by omega] at this
 
 /-- … and adds exactly what `r` adds beyond `l[i..j]`. -/
-theorem Mem.splice {l : List Range} {i j : Nat} {r : Range} (x : Nat)
+theorem Mem.splice {l : List (Range T)} {i j : Nat} {r : Range T} (x : T)
     (hi : i ≤ j) (hj : j ≤ l.length) :
     Mem (l.take i ++ r :: l.drop j) x ↔
-      MemBetween l 0 i x ∨ (r.lo.val ≤ x ∧ x < r.hi.val) ∨ MemBetween l j l.length x := by
+      MemBetween l 0 i x ∨ (r.lo ≤ x ∧ x < r.hi) ∨ MemBetween l j l.length x := by
   simp only [Mem, MemBetween, length_splice _ _ _ _ hi hj]
   constructor
   · rintro ⟨p, -, hp, -, h1, h2⟩
@@ -349,7 +382,7 @@ theorem Mem.splice {l : List Range} {i j : Nat} {r : Range} (x : Nat)
       exact ⟨h1, h2⟩
 
 /-- `Mem` splits at `i ≤ j` into before `i`, `[i, j)` and from `j` on. -/
-theorem Mem.split {l : List Range} {i j : Nat} (x : Nat) :
+theorem Mem.split {l : List (Range T)} {i j : Nat} (x : T) :
     Mem l x ↔ MemBetween l 0 i x ∨ MemBetween l i j x ∨ MemBetween l j l.length x := by
   simp only [Mem, MemBetween]
   constructor
@@ -366,25 +399,27 @@ theorem Mem.split {l : List Range} {i j : Nat} (x : Nat) :
 
 /-- `insert_range a b` keeps the invariant and adds exactly the values of
 `[a, b)`. It needs room for one more range. -/
-theorem IntervalSet.insert_range.spec (self : IntervalSet) (a b : U32)
+theorem IntervalSet.insert_range.spec (ord : core.cmp.Ord T) (cp : core.marker.Copy T)
+    (ho : LawfulOrd ord) (self : IntervalSet T) (a b : T)
     (hv : Valid self.ranges.val) (hroom : self.ranges.val.length < Usize.max) :
-    IntervalSet.insert_range self a b ⦃ s =>
+    IntervalSet.insert_range ord cp self a b ⦃ s =>
       Valid s.ranges.val ∧
-      ∀ x, Mem s.ranges.val x ↔ Mem self.ranges.val x ∨ (a.val ≤ x ∧ x < b.val) ⦄ := by
+      ∀ x, Mem s.ranges.val x ↔ Mem self.ranges.val x ∨ (a ≤ x ∧ x < b) ⦄ := by
   unfold IntervalSet.insert_range
+  simp only [ho.ge, bind_ok, decide_eq_true_eq]
   split
   · -- An empty range adds nothing.
     simp only [WP.spec_ok]
     refine ⟨hv, fun x => ?_⟩
-    have : ¬ (a.val ≤ x ∧ x < b.val) := by scalar_tac
+    have : ¬ (a ≤ x ∧ x < b) := by intro ⟨h1, h2⟩; order
     simp [this]
   rename_i hab
-  have hab : a.val < b.val := by scalar_tac
-  step with IntervalSet.first_ending_at_or_after.spec as ⟨ i, hfirst ⟩
+  have hab : a < b := by order
+  step with IntervalSet.first_ending_at_or_after.spec ord cp ho as ⟨ i, hfirst ⟩
   obtain ⟨hil, hlt, hge⟩ := hfirst
-  have hbefore : i.val > 0 → self.ranges.val[i.val - 1]!.hi.val < a.val :=
+  have hbefore : i.val > 0 → self.ranges.val[i.val - 1]!.hi < a :=
     fun h => hlt _ (by omega)
-  step with IntervalSet.insert_range_loop0.spec self a b a b i i hv hge as
+  step with IntervalSet.insert_range_loop0.spec ord cp ho self a b a b i i hv hge as
     ⟨ v, lo, hi, j, hv0, hmerge, hstop ⟩
   · -- On entry, [lo, hi) = [a, b) and no range has been merged yet.
     refine ⟨le_refl _, hil, le_refl _, hab, le_refl _, Or.inl rfl, Or.inl rfl, fun x => ?_⟩
@@ -407,7 +442,7 @@ theorem IntervalSet.insert_range.spec (self : IntervalSet) (a b : U32)
   · simp [out1_post, hout]
   simp only [List.append_assoc, List.singleton_append] at hout2
   rw [hout2]
-  refine ⟨hv.splice hij hjl (by scalar_tac) hgaps.1 hgaps.2, fun x => ?_⟩
+  refine ⟨hv.splice hij hjl (by order) hgaps.1 hgaps.2, fun x => ?_⟩
   rw [Mem.splice x hij hjl, Mem.split x, hmem x]
   -- Before i, [a, b) or the merged ranges, from j on: the same on both sides.
   constructor
@@ -421,5 +456,15 @@ theorem IntervalSet.insert_range.spec (self : IntervalSet) (a b : U32)
     · exact Or.inr (Or.inl (Or.inr h))
     · exact Or.inr (Or.inr h)
     · exact Or.inr (Or.inl (Or.inl h))
+
+/-! ### The assumptions hold for `u32` -/
+
+/-- Rust's `Ord` for `u32` computes `U32`'s order, so the specs above apply to
+`IntervalSet<u32>`. -/
+theorem LawfulOrd.u32 : LawfulOrd core.cmp.OrdU32 where
+  lt a b := by simp [core.cmp.impls.PartialOrdU32.lt, liftFun2]
+  le a b := by simp [core.cmp.impls.PartialOrdU32.le, liftFun2]
+  gt a b := by simp [core.cmp.impls.PartialOrdU32.gt, liftFun2]
+  ge a b := by simp [core.cmp.impls.PartialOrdU32.ge, liftFun2]
 
 end playground

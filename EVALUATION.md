@@ -37,8 +37,8 @@ as of December 2026.
 
 ## A type with invariants: `IntervalSet`
 
-`src/interval_set.rs` keeps a set of `u32` as half-open ranges, with three
-invariants: every range is non-empty, the ranges are sorted, and they
+`src/interval_set.rs` keeps a set of values of any `T: Ord + Copy` as
+half-open ranges, with three invariants: every range is non-empty, the ranges are sorted, and they
 neither overlap nor touch. `contains` is a binary search; `insert_range`
 merges the new range with every range it overlaps or touches. The proofs
 show that both keep the invariants, that `contains(x)` is exactly
@@ -48,20 +48,30 @@ nothing panics or overflows.
 | | Aeneas + Lean | Verus | Gobra |
 |---|---|---|---|
 | Result | proved | proved | **not verified** |
-| Hand-written lines (no comments or blanks; the Rust is 71) | ~390 of proof | ~90 of contracts and invariants on the code, ~250 of lemmas | — |
+| Hand-written lines (no comments or blanks; the Rust is 71) | ~385 of proof | ~105 of contracts and invariants on the code, ~300 of lemmas, ~130 of order laws | — |
+| Generic over `T` | any `LinearOrder` the `Ord` instance computes; proved for `u32` | any `T` with vstd's `obeys_cmp::<T>()`, which vstd proves for integers | no (`uint32`) |
 | Check time | a few seconds | ~1 s | 6–10 min per function, unfinished |
 | Planted bug (a range touching on the right is not merged; the hand-written test passes) | found: one unprovable goal | found: one failed lemma precondition | — |
 | Hard part | index arithmetic on the rebuilt list | Z3's resource limit: one big function had to be split into helpers, and `mem` made opaque | the tool (below) |
 
-- **Verus lost most of its lead.** On the three functions it needed a
-  quarter of Lean's proof text; here it needs almost as much (~340 lines
-  against ~390). Invariants over sequences and "for every `x`" specs need
+- **Verus lost its lead.** On the three functions it needed a quarter of
+  Lean's proof text; here it needs about as much (~400 lines against
+  ~385, plus ~130 for the order laws). Invariants over sequences and "for every `x`" specs need
   explicit witnesses (`choose`), triggers and case splits, which is the
   same work Lean asks for, written in a different syntax.
 - **Verus specs and proofs can be kept apart.** `verus/interval_set.rs`
   holds the code, its contracts and loop invariants, with each proof step
   a one-line lemma call; the lemmas live in `verus/interval_set/proofs.rs`.
   The contracts themselves have to stay on the functions.
+- **Generic code costs little in Lean, more in Verus.** The code only
+  compares bounds, so the proofs carry over to any total order. In Lean,
+  Mathlib supplies the order theory: the facts `omega` proved on integers
+  go to the `order` tactic, and one lemma from Mathlib (two overlapping
+  intervals unite into one) replaced a page of case analysis. In Verus,
+  vstd's `obeys_cmp` only states the laws of `partial_cmp`: the usable
+  facts (`<` transitive, `<` with `<=`) had to be proved first, as
+  broadcast lemmas Z3 applies by itself. After that, the proofs went
+  through with few changes in both tools.
 - **Gobra failed on it.** On a slice of structs, a quantifier with the
   natural trigger `{ rs[k] }` is silently unusable: even an empty function
   cannot pass a precondition on to the identical postcondition. With the
@@ -85,7 +95,7 @@ nothing panics or overflows.
 **2. The cost is mostly proof effort. SMT automation wins on simple
 code, much less on data-structure invariants.** On the three functions,
 Verus needed about a quarter of Lean's proof text. On `IntervalSet` it
-needed almost as much as Lean, though it still checks faster. That is
+needed as much as Lean, though it still checks faster. That is
 automation, not expressiveness. Lean can state and prove more: anything in
 Mathlib, and properties no SMT solver will find by itself.
 

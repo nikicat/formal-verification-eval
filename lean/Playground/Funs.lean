@@ -21,48 +21,62 @@ set_option maxRecDepth 2048
 
 namespace playground
 
-/-- [playground::interval_set::{impl core::clone::Clone for playground::interval_set::Range}::clone]:
-    Source: 'src/interval_set.rs', lines 14:9-14:14
+/-- [playground::interval_set::{impl core::clone::Clone for playground::interval_set::Range<T>}::clone]:
+    Source: 'src/interval_set.rs', lines 16:9-16:14
     Visibility: public -/
 def interval_set.Range.Insts.CoreCloneClone.clone
-  (self : interval_set.Range) : Result interval_set.Range := do
-  ok self
+  {T : Type _} (corecloneCloneInst : core.clone.Clone T)
+  (self : interval_set.Range T) :
+  Result (interval_set.Range T)
+  := do
+  let t ← corecloneCloneInst.clone self.lo
+  let t1 ← corecloneCloneInst.clone self.hi
+  ok { lo := t, hi := t1 }
 
-/-- Trait implementation: [playground::interval_set::{impl core::clone::Clone for playground::interval_set::Range}]
-    Source: 'src/interval_set.rs', lines 14:9-14:14 -/
+/-- Trait implementation: [playground::interval_set::{impl core::clone::Clone for playground::interval_set::Range<T>}]
+    Source: 'src/interval_set.rs', lines 16:9-16:14 -/
 @[reducible]
-def interval_set.Range.Insts.CoreCloneClone : core.clone.Clone
-  interval_set.Range := {
-  clone := interval_set.Range.Insts.CoreCloneClone.clone
+def interval_set.Range.Insts.CoreCloneClone {T : Type _} (corecloneCloneInst :
+  core.clone.Clone T) : core.clone.Clone (interval_set.Range T) := {
+  clone := interval_set.Range.Insts.CoreCloneClone.clone corecloneCloneInst
 }
 
-/-- Trait implementation: [playground::interval_set::{impl core::marker::Copy for playground::interval_set::Range}]
-    Source: 'src/interval_set.rs', lines 14:16-14:20 -/
+/-- Trait implementation: [playground::interval_set::{impl core::marker::Copy for playground::interval_set::Range<T>}]
+    Source: 'src/interval_set.rs', lines 16:16-16:20 -/
 @[reducible]
-def interval_set.Range.Insts.CoreMarkerCopy : core.marker.Copy
-  interval_set.Range := {
+def interval_set.Range.Insts.CoreMarkerCopy {T : Type _} (coremarkerCopyInst :
+  core.marker.Copy T) : core.marker.Copy (interval_set.Range T) := {
   cloneInst := interval_set.Range.Insts.CoreCloneClone
+    coremarkerCopyInst.cloneInst
 }
 
-/-- [playground::interval_set::{playground::interval_set::IntervalSet}::new]:
-    Source: 'src/interval_set.rs', lines 26:4-28:5
+/-- [playground::interval_set::{playground::interval_set::IntervalSet<T>}::new]:
+    Source: 'src/interval_set.rs', lines 28:4-30:5
     Visibility: public -/
-def interval_set.IntervalSet.new : Result interval_set.IntervalSet := do
-  ok { ranges := (alloc.vec.Vec.new interval_set.Range) }
+def interval_set.IntervalSet.new
+  {T : Type _} (corecmpOrdInst : core.cmp.Ord T) (coremarkerCopyInst :
+  core.marker.Copy T) :
+  Result (interval_set.IntervalSet T)
+  := do
+  ok { ranges := (alloc.vec.Vec.new (interval_set.Range T)) }
 
-/-- [playground::interval_set::{playground::interval_set::IntervalSet}::ranges]:
-    Source: 'src/interval_set.rs', lines 31:4-33:5
+/-- [playground::interval_set::{playground::interval_set::IntervalSet<T>}::ranges]:
+    Source: 'src/interval_set.rs', lines 33:4-35:5
     Visibility: public -/
 def interval_set.IntervalSet.impl.ranges
-  (self : interval_set.IntervalSet) : Result (Slice interval_set.Range) := do
+  {T : Type _} (corecmpOrdInst : core.cmp.Ord T) (coremarkerCopyInst :
+  core.marker.Copy T) (self : interval_set.IntervalSet T) :
+  Result (Slice (interval_set.Range T))
+  := do
   ok (alloc.vec.Vec.deref self.ranges)
 
-/-- [playground::interval_set::{playground::interval_set::IntervalSet}::first_ending_at_or_after]: loop body 0:
-    Source: 'src/interval_set.rs', lines 40:8-47:9 -/
+/-- [playground::interval_set::{playground::interval_set::IntervalSet<T>}::first_ending_at_or_after]: loop body 0:
+    Source: 'src/interval_set.rs', lines 42:8-49:9 -/
 @[rust_loop_body]
 def interval_set.IntervalSet.first_ending_at_or_after_loop.body
-  (v : alloc.vec.Vec interval_set.Range) (x : Std.U32) (lo : Std.Usize)
-  (hi : Std.Usize) :
+  {T : Type _} (corecmpOrdInst : core.cmp.Ord T) (coremarkerCopyInst :
+  core.marker.Copy T) (v : alloc.vec.Vec (interval_set.Range T)) (x : T)
+  (lo : Std.Usize) (hi : Std.Usize) :
   Result (ControlFlow (Std.Usize × Std.Usize) Std.Usize)
   := do
   if lo < hi
@@ -72,73 +86,89 @@ def interval_set.IntervalSet.first_ending_at_or_after_loop.body
     let mid ← lo + i1
     let r ←
       alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        interval_set.Range) v mid
-    if r.hi < x
+        (interval_set.Range T)) v mid
+    let b ← corecmpOrdInst.partialOrdInst.lt r.hi x
+    if b
     then let lo1 ← mid + 1#usize
          ok (cont (lo1, hi))
     else ok (cont (lo, mid))
   else ok (done lo)
 
-/-- [playground::interval_set::{playground::interval_set::IntervalSet}::first_ending_at_or_after]: loop 0:
-    Source: 'src/interval_set.rs', lines 40:8-47:9 -/
+/-- [playground::interval_set::{playground::interval_set::IntervalSet<T>}::first_ending_at_or_after]: loop 0:
+    Source: 'src/interval_set.rs', lines 42:8-49:9 -/
 @[rust_loop]
 def interval_set.IntervalSet.first_ending_at_or_after_loop
-  (v : alloc.vec.Vec interval_set.Range) (x : Std.U32) (lo : Std.Usize)
-  (hi : Std.Usize) :
+  {T : Type _} (corecmpOrdInst : core.cmp.Ord T) (coremarkerCopyInst :
+  core.marker.Copy T) (v : alloc.vec.Vec (interval_set.Range T)) (x : T)
+  (lo : Std.Usize) (hi : Std.Usize) :
   Result Std.Usize
   := do
   loop
     (fun (lo1, hi1) =>
-      interval_set.IntervalSet.first_ending_at_or_after_loop.body v x lo1 hi1)
+      interval_set.IntervalSet.first_ending_at_or_after_loop.body
+      corecmpOrdInst coremarkerCopyInst v x lo1 hi1)
     (lo, hi)
 
-/-- [playground::interval_set::{playground::interval_set::IntervalSet}::first_ending_at_or_after]:
-    Source: 'src/interval_set.rs', lines 37:4-49:5 -/
+/-- [playground::interval_set::{playground::interval_set::IntervalSet<T>}::first_ending_at_or_after]:
+    Source: 'src/interval_set.rs', lines 39:4-51:5 -/
 def interval_set.IntervalSet.first_ending_at_or_after
-  (self : interval_set.IntervalSet) (x : Std.U32) : Result Std.Usize := do
+  {T : Type _} (corecmpOrdInst : core.cmp.Ord T) (coremarkerCopyInst :
+  core.marker.Copy T) (self : interval_set.IntervalSet T) (x : T) :
+  Result Std.Usize
+  := do
   let hi := alloc.vec.Vec.len self.ranges
-  interval_set.IntervalSet.first_ending_at_or_after_loop self.ranges x 0#usize
-    hi
+  interval_set.IntervalSet.first_ending_at_or_after_loop corecmpOrdInst
+    coremarkerCopyInst self.ranges x 0#usize hi
 
-/-- [playground::interval_set::{playground::interval_set::IntervalSet}::contains]:
-    Source: 'src/interval_set.rs', lines 52:4-57:5
+/-- [playground::interval_set::{playground::interval_set::IntervalSet<T>}::contains]:
+    Source: 'src/interval_set.rs', lines 54:4-59:5
     Visibility: public -/
 def interval_set.IntervalSet.contains
-  (self : interval_set.IntervalSet) (x : Std.U32) : Result Bool := do
-  let i ← interval_set.IntervalSet.first_ending_at_or_after self x
+  {T : Type _} (corecmpOrdInst : core.cmp.Ord T) (coremarkerCopyInst :
+  core.marker.Copy T) (self : interval_set.IntervalSet T) (x : T) :
+  Result Bool
+  := do
+  let i ←
+    interval_set.IntervalSet.first_ending_at_or_after corecmpOrdInst
+      coremarkerCopyInst self x
   let i1 := alloc.vec.Vec.len self.ranges
   if i < i1
   then
     let r ←
       alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        interval_set.Range) self.ranges i
-    if r.lo <= x
-    then ok (x < r.hi)
+        (interval_set.Range T)) self.ranges i
+    let b ← corecmpOrdInst.partialOrdInst.le r.lo x
+    if b
+    then corecmpOrdInst.partialOrdInst.lt x r.hi
     else ok false
   else ok false
 
-/-- [playground::interval_set::{playground::interval_set::IntervalSet}::insert_range]: loop body 0:
-    Source: 'src/interval_set.rs', lines 70:8-78:9
+/-- [playground::interval_set::{playground::interval_set::IntervalSet<T>}::insert_range]: loop body 0:
+    Source: 'src/interval_set.rs', lines 72:8-80:9
     Visibility: public -/
 @[rust_loop_body]
 def interval_set.IntervalSet.insert_range_loop0.body
-  (self : interval_set.IntervalSet) (b : Std.U32) (lo : Std.U32) (hi : Std.U32)
-  (j : Std.Usize) :
-  Result (ControlFlow (Std.U32 × Std.U32 × Std.Usize) ((alloc.vec.Vec
-    interval_set.Range) × Std.U32 × Std.U32 × Std.Usize))
+  {T : Type _} (corecmpOrdInst : core.cmp.Ord T) (coremarkerCopyInst :
+  core.marker.Copy T) (self : interval_set.IntervalSet T) (b : T) (lo : T)
+  (hi : T) (j : Std.Usize) :
+  Result (ControlFlow (T × T × Std.Usize) ((alloc.vec.Vec (interval_set.Range
+    T)) × T × T × Std.Usize))
   := do
   let i := alloc.vec.Vec.len self.ranges
   if j < i
   then
     let r ←
       alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        interval_set.Range) self.ranges j
-    if r.lo <= b
+        (interval_set.Range T)) self.ranges j
+    let b1 ← corecmpOrdInst.partialOrdInst.le r.lo b
+    if b1
     then
-      let lo1 ← if r.lo < lo
+      let b2 ← corecmpOrdInst.partialOrdInst.lt r.lo lo
+      let lo1 ← if b2
                   then ok r.lo
                   else ok lo
-      let hi1 ← if r.hi > hi
+      let b3 ← corecmpOrdInst.partialOrdInst.gt r.hi hi
+      let hi1 ← if b3
                   then ok r.hi
                   else ok hi
       let j1 ← j + 1#usize
@@ -146,123 +176,133 @@ def interval_set.IntervalSet.insert_range_loop0.body
     else ok (done (self.ranges, lo, hi, j))
   else ok (done (self.ranges, lo, hi, j))
 
-/-- [playground::interval_set::{playground::interval_set::IntervalSet}::insert_range]: loop 0:
-    Source: 'src/interval_set.rs', lines 70:8-78:9
+/-- [playground::interval_set::{playground::interval_set::IntervalSet<T>}::insert_range]: loop 0:
+    Source: 'src/interval_set.rs', lines 72:8-80:9
     Visibility: public -/
 @[rust_loop]
 def interval_set.IntervalSet.insert_range_loop0
-  (self : interval_set.IntervalSet) (b : Std.U32) (lo : Std.U32) (hi : Std.U32)
-  (j : Std.Usize) :
-  Result ((alloc.vec.Vec interval_set.Range) × Std.U32 × Std.U32 ×
-    Std.Usize)
+  {T : Type _} (corecmpOrdInst : core.cmp.Ord T) (coremarkerCopyInst :
+  core.marker.Copy T) (self : interval_set.IntervalSet T) (b : T) (lo : T)
+  (hi : T) (j : Std.Usize) :
+  Result ((alloc.vec.Vec (interval_set.Range T)) × T × T × Std.Usize)
   := do
   loop
     (fun (lo1, hi1, j1) => interval_set.IntervalSet.insert_range_loop0.body
-      self b lo1 hi1 j1)
+      corecmpOrdInst coremarkerCopyInst self b lo1 hi1 j1)
     (lo, hi, j)
 
-/-- [playground::interval_set::{playground::interval_set::IntervalSet}::insert_range]: loop body 1:
-    Source: 'src/interval_set.rs', lines 82:8-85:9
+/-- [playground::interval_set::{playground::interval_set::IntervalSet<T>}::insert_range]: loop body 1:
+    Source: 'src/interval_set.rs', lines 84:8-87:9
     Visibility: public -/
 @[rust_loop_body]
 def interval_set.IntervalSet.insert_range_loop1.body
-  (v : alloc.vec.Vec interval_set.Range) (i : Std.Usize)
-  (out : alloc.vec.Vec interval_set.Range) (k : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec interval_set.Range) × Std.Usize)
-    (alloc.vec.Vec interval_set.Range))
+  {T : Type _} (v : alloc.vec.Vec (interval_set.Range T)) (i : Std.Usize)
+  (out : alloc.vec.Vec (interval_set.Range T)) (k : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec (interval_set.Range T)) × Std.Usize)
+    (alloc.vec.Vec (interval_set.Range T)))
   := do
   if k < i
   then
     let r ←
       alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        interval_set.Range) v k
+        (interval_set.Range T)) v k
     let out1 ← alloc.vec.Vec.push out r
     let k1 ← k + 1#usize
     ok (cont (out1, k1))
   else ok (done out)
 
-/-- [playground::interval_set::{playground::interval_set::IntervalSet}::insert_range]: loop 1:
-    Source: 'src/interval_set.rs', lines 82:8-85:9
+/-- [playground::interval_set::{playground::interval_set::IntervalSet<T>}::insert_range]: loop 1:
+    Source: 'src/interval_set.rs', lines 84:8-87:9
     Visibility: public -/
 @[rust_loop]
 def interval_set.IntervalSet.insert_range_loop1
-  (v : alloc.vec.Vec interval_set.Range) (i : Std.Usize)
-  (out : alloc.vec.Vec interval_set.Range) (k : Std.Usize) :
-  Result (alloc.vec.Vec interval_set.Range)
+  {T : Type _} (v : alloc.vec.Vec (interval_set.Range T)) (i : Std.Usize)
+  (out : alloc.vec.Vec (interval_set.Range T)) (k : Std.Usize) :
+  Result (alloc.vec.Vec (interval_set.Range T))
   := do
   loop
     (fun (out1, k1) => interval_set.IntervalSet.insert_range_loop1.body v i
       out1 k1)
     (out, k)
 
-/-- [playground::interval_set::{playground::interval_set::IntervalSet}::insert_range]: loop body 2:
-    Source: 'src/interval_set.rs', lines 88:8-91:9
+/-- [playground::interval_set::{playground::interval_set::IntervalSet<T>}::insert_range]: loop body 2:
+    Source: 'src/interval_set.rs', lines 90:8-93:9
     Visibility: public -/
 @[rust_loop_body]
 def interval_set.IntervalSet.insert_range_loop2.body
-  (v : alloc.vec.Vec interval_set.Range)
-  (out : alloc.vec.Vec interval_set.Range) (k : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec interval_set.Range) × Std.Usize)
-    (alloc.vec.Vec interval_set.Range))
+  {T : Type _} (v : alloc.vec.Vec (interval_set.Range T))
+  (out : alloc.vec.Vec (interval_set.Range T)) (k : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec (interval_set.Range T)) × Std.Usize)
+    (alloc.vec.Vec (interval_set.Range T)))
   := do
   let i := alloc.vec.Vec.len v
   if k < i
   then
     let r ←
       alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        interval_set.Range) v k
+        (interval_set.Range T)) v k
     let out1 ← alloc.vec.Vec.push out r
     let k1 ← k + 1#usize
     ok (cont (out1, k1))
   else ok (done out)
 
-/-- [playground::interval_set::{playground::interval_set::IntervalSet}::insert_range]: loop 2:
-    Source: 'src/interval_set.rs', lines 88:8-91:9
+/-- [playground::interval_set::{playground::interval_set::IntervalSet<T>}::insert_range]: loop 2:
+    Source: 'src/interval_set.rs', lines 90:8-93:9
     Visibility: public -/
 @[rust_loop]
 def interval_set.IntervalSet.insert_range_loop2
-  (v : alloc.vec.Vec interval_set.Range)
-  (out : alloc.vec.Vec interval_set.Range) (k : Std.Usize) :
-  Result (alloc.vec.Vec interval_set.Range)
+  {T : Type _} (v : alloc.vec.Vec (interval_set.Range T))
+  (out : alloc.vec.Vec (interval_set.Range T)) (k : Std.Usize) :
+  Result (alloc.vec.Vec (interval_set.Range T))
   := do
   loop
     (fun (out1, k1) => interval_set.IntervalSet.insert_range_loop2.body v out1
       k1)
     (out, k)
 
-/-- [playground::interval_set::{playground::interval_set::IntervalSet}::insert_range]:
-    Source: 'src/interval_set.rs', lines 60:4-93:5
+/-- [playground::interval_set::{playground::interval_set::IntervalSet<T>}::insert_range]:
+    Source: 'src/interval_set.rs', lines 62:4-95:5
     Visibility: public -/
 def interval_set.IntervalSet.insert_range
-  (self : interval_set.IntervalSet) (a : Std.U32) (b : Std.U32) :
-  Result interval_set.IntervalSet
+  {T : Type _} (corecmpOrdInst : core.cmp.Ord T) (coremarkerCopyInst :
+  core.marker.Copy T) (self : interval_set.IntervalSet T) (a : T) (b : T) :
+  Result (interval_set.IntervalSet T)
   := do
-  if a >= b
+  let b1 ← corecmpOrdInst.partialOrdInst.ge a b
+  if b1
   then ok self
   else
-    let i ← interval_set.IntervalSet.first_ending_at_or_after self a
+    let i ←
+      interval_set.IntervalSet.first_ending_at_or_after corecmpOrdInst
+        coremarkerCopyInst self a
     let (v, lo, hi, j) ←
-      interval_set.IntervalSet.insert_range_loop0 self b a b i
+      interval_set.IntervalSet.insert_range_loop0 corecmpOrdInst
+        coremarkerCopyInst self b a b i
     let out ←
       interval_set.IntervalSet.insert_range_loop1 v i (alloc.vec.Vec.new
-        interval_set.Range) 0#usize
-    let out1 ← alloc.vec.Vec.push out ({ lo, hi } : interval_set.Range)
+        (interval_set.Range T)) 0#usize
+    let out1 ← alloc.vec.Vec.push out ({ lo, hi } : interval_set.Range T)
     let out2 ← interval_set.IntervalSet.insert_range_loop2 v out1 j
     ok { ranges := out2 }
 
-/-- [playground::interval_set::{impl core::default::Default for playground::interval_set::IntervalSet}::default]:
-    Source: 'src/interval_set.rs', lines 97:4-99:5
+/-- [playground::interval_set::{impl core::default::Default for playground::interval_set::IntervalSet<T>}::default]:
+    Source: 'src/interval_set.rs', lines 99:4-101:5
     Visibility: public -/
 def interval_set.IntervalSet.Insts.CoreDefaultDefault.default
-  : Result interval_set.IntervalSet := do
-  interval_set.IntervalSet.new
+  {T : Type _} (corecmpOrdInst : core.cmp.Ord T) (coremarkerCopyInst :
+  core.marker.Copy T) :
+  Result (interval_set.IntervalSet T)
+  := do
+  interval_set.IntervalSet.new corecmpOrdInst coremarkerCopyInst
 
-/-- Trait implementation: [playground::interval_set::{impl core::default::Default for playground::interval_set::IntervalSet}]
-    Source: 'src/interval_set.rs', lines 96:0-100:1 -/
+/-- Trait implementation: [playground::interval_set::{impl core::default::Default for playground::interval_set::IntervalSet<T>}]
+    Source: 'src/interval_set.rs', lines 98:0-102:1 -/
 @[reducible]
-def interval_set.IntervalSet.Insts.CoreDefaultDefault : core.default.Default
-  interval_set.IntervalSet := {
+def interval_set.IntervalSet.Insts.CoreDefaultDefault {T : Type _}
+  (corecmpOrdInst : core.cmp.Ord T) (coremarkerCopyInst : core.marker.Copy T) :
+  core.default.Default (interval_set.IntervalSet T) := {
   default := interval_set.IntervalSet.Insts.CoreDefaultDefault.default
+    corecmpOrdInst coremarkerCopyInst
 }
 
 /-- [playground::isqrt]: loop body 0:
