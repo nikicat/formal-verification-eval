@@ -335,6 +335,64 @@ proptest counts the two as separate kinds of failure; Plausible shows one.
   writer to slip in between two locks: a schedule, not an input.
   `demo/examples/race.rs` finds it by stress; only Verus proves its fix.
 
+### Go: rapid and the fuzzer
+
+`go/pbt/pbt.go` states the specs of `go/sorted` and `go/intervalset` as
+[rapid](https://github.com/flyingmutant/rapid) properties, again with a
+plain and an informed generator; plain is now rapid's default generator
+for the type. `go test` runs them against the fixed code, as part of
+`make gobra`. That makes them the only executable check of `IntervalSet`
+on the Go side: Gobra could not prove its membership property. `go/demo`
+has no `IntervalSet`, so `go/demo/intervalset` plants the bug of
+`demo/src/interval_set.rs` in a copy of `InsertRange`, for this comparison
+only. `make go-pbt-demo` runs each property 20 times against the planted
+bugs, with two drivers:
+- **rapid**: its own generation, a fresh seed per run, up to 10 000 cases;
+- **fuzz**: Go's coverage-guided fuzzer (`go test -fuzz`) feeding the same
+  properties through `rapid.MakeFuzz`, which reads rapid's choices from
+  the bytes the fuzzer mutates; an empty corpus per run, up to 10 000 cases.
+
+| Bug | rapid, plain | rapid, informed | fuzz, plain | fuzz, informed |
+|---|---|---|---|---|
+| `Isqrt`: `mid * mid` overflows | 20/20 (~12 cases) | 20/20 (~3) | 20/20 (~800) | 19/20 (~1 900) |
+| `Isqrt`: `hi - lo + 1` overflows at `MaxUint32`, and the loop never ends | found | found | found | found |
+| `LowerBound`: `len - 1` when `x` is above every element | 20/20 (~4) | 20/20 (~4) | 14/20 (~4 000) | 10/20 (~4 000) |
+| `LowerBound`: `hi` is −1 on an empty slice | cannot be found: the answer is right | | | |
+| `IntervalSet`: touching ranges not merged (planted here; not in Gobra's demo) | 20/20 (~72) | 20/20 (~21) | 3/20 (~6 400) | 6/20 (~4 700) |
+
+The numbers in brackets are the median cases to the first failure.
+
+- **rapid's default generators already find what proptest's uniform ones
+  missed.** rapid favours small values and edge values such as
+  `MaxUint32`. Small bounds make ranges touch, and `MaxUint32` hits the
+  `Isqrt` overflow that only proptest's informed generator found. So
+  "plain" finds everything here, and the informed generators only make
+  failures come sooner.
+- **Coverage guidance does not beat rapid's own generation, per case.**
+  From an empty corpus the fuzzer needs ~4 000 cases where rapid needs
+  ~4, and within 10 000 cases it misses `IntervalSet` in most runs. It
+  runs ~20 000 cases a second, though: given 200 000 cases, 4 of 5 runs
+  found the `IntervalSet` bug, after 37 000–95 000 cases and 2–10 s. Two
+  limits of this setup: the fuzzer mutates rapid's encoded choices rather
+  than typed inputs, and no seed corpus was given. Fuzzing with typed
+  arguments was not tried.
+- **In Go, an overflow is silent, and a bug can be a hang.** Rust's debug
+  build panics at `hi - lo + 1`; Go wraps it to 0, and `Isqrt(MaxUint32)`
+  then loops forever. The properties call the code under a 100 ms timeout,
+  and a call that times out cannot be stopped: its goroutine keeps a core
+  busy until the process exits. So the driver runs each rapid run in a
+  child process, and ends it at the first hang, without shrinking.
+  Otherwise rapid's shrinking leaves dozens of goroutines spinning.
+- **Some of what Gobra finds is not a behaviour.** On an empty slice,
+  `LowerBound` sets `hi` to −1 and still returns the right answer, 0.
+  Gobra rejects it because the loop invariant `lo <= hi` is false at
+  entry, but no test can see it. In Rust the same line underflows and
+  panics, so there it is a real bug.
+- **Cost.** The properties are ~110 lines of Go. Running them against the
+  bugs and counting (child processes, the fuzzer's working directories,
+  collecting its report from the worker process) took more: ~300 lines.
+  Checking the fixed code in `go test` adds only a 24-line test file.
+
 ## Findings
 
 **1. The approach works.**

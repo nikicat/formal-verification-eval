@@ -417,11 +417,7 @@ fail at "the key is above this node's key" in the right branch
 
 `idioms/` is a separate crate of twelve small functions written the way
 Rust is usually written: iterator chains, closures, `for` loops, `Option`
-combinators, `?`, `sort_by_key`, a trait. `pbt/properties.rs                the specs as proptest properties, with two generators each
-tests/pbt.rs                     runs them against the fixed crate
-demo/examples/pbt.rs             runs them against the planted bugs, and reports
-lean/PlaygroundBuggy/Plausible.lean  the same checks with Plausible, on the extracted buggy Lean
-idioms/src/as_written.rs` has
+combinators, `?`, `sort_by_key`, a trait. `idioms/src/as_written.rs` has
 them as written, `idioms/src/rewritten.rs` the loop versions a tool needed
 instead. Verus verifies nine as written and the other three rewritten;
 Lean proves four as written and six rewritten (`lean/Idioms/Spec.lean`).
@@ -439,6 +435,11 @@ the same checks with Plausible on the extracted buggy Lean
 (`lean/PlaygroundBuggy/Plausible.lean`). Together the generators find all
 eight bugs the proofs found, but no single generator finds more than seven;
 see [EVALUATION.md](EVALUATION.md).
+
+On the Go side, `go/pbt/pbt.go` has the specs as rapid properties; `go
+test` runs them against the fixed code, and `make go-pbt-demo` against
+the planted bugs of `go/demo`, both with rapid and with Go's
+coverage-guided fuzzer.
 
 ## Layout
 
@@ -480,6 +481,10 @@ idioms/src/as_written.rs         twelve idiomatic functions, with Verus proofs f
 idioms/src/rewritten.rs          the loop versions a tool needed instead
 idioms/charon.args               the items Charon extracts for Lean
 lean/Idioms/Spec.lean            the Lean proofs of what Aeneas extracts
+pbt/properties.rs                the specs as proptest properties, with two generators each
+tests/pbt.rs                     runs them against the fixed crate
+demo/examples/pbt.rs             runs them against the planted bugs, and reports
+lean/PlaygroundBuggy/Plausible.lean  the same checks with Plausible, on the extracted buggy Lean
 go/intervalset/intervalset.go    the Go version: Gobra could not verify it
 verus/verus-version              the Verus release used locally and in CI
 go/sorted/sorted.go              the same functions in Go, with Gobra specs and lemmas
@@ -488,6 +493,10 @@ go/sorted/spec_checks.go         checks on the Gobra specs
 go/sorted/sorted_test.go         Go tests (run with -race)
 go/demo/demo.go                  the original buggy code in Go, and a racy insert
 go/demo/race/main.go             the race, reproduced with goroutines
+go/pbt/pbt.go                    the Go specs as rapid properties, with two generators each
+go/pbt/pbt_test.go               runs them against the fixed code
+go/demo/intervalset/             InsertRange with the bug of demo/src/interval_set.rs, for go/demo/pbt
+go/demo/pbt/                     runs them against the planted bugs, with rapid and with Go's fuzzer
 .github/workflows/ci.yml         CI: tests, freshness of the generated Lean, proofs (Lean, Verus, Gobra), demos
 ```
 
