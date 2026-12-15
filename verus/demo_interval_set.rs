@@ -1,13 +1,13 @@
 //! The pre-verification `IntervalSet` of `demo/src/interval_set.rs`, with
-//! the contracts of `verus/interval_set.rs` and the same lemmas
-//! (`interval_set/proofs.rs`). EXPECTED TO FAIL with one error, at the call
+//! the contracts of `src/interval_set.rs` and the same lemmas
+//! (`src/interval_set/proofs.rs`). EXPECTED TO FAIL with one error, at the call
 //! marked ✗.
 use vstd::laws_cmp::obeys_cmp;
 use vstd::prelude::*;
 
-#[path = "interval_set/order.rs"]
+#[path = "../src/interval_set/order.rs"]
 pub mod order;
-#[path = "interval_set/proofs.rs"]
+#[path = "../src/interval_set/proofs.rs"]
 mod proofs;
 use order::*;
 use proofs::*;

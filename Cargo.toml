@@ -4,3 +4,11 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+# Only src/interval_set.rs uses it: the `verus!` macro, and in a normal build
+# it erases the specs and proofs, leaving plain Rust. Same release as
+# verus/verus-version.
+vstd = "=0.0.0-2026-12-13-1030"
+
+[lints.rust]
+# Set by Verus, never by cargo: marks imports needed only by specs and proofs.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(verus_keep_ghost)', 'cfg(verus_verify_core)'] }

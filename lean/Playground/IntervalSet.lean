@@ -231,22 +231,21 @@ theorem merge_inv.gaps {l : List (Range T)} {i : Nat} {a b lo hi : T} {j : Nat} 
 
 set_option linter.unusedTactic false in
 set_option linter.unreachableTactic false in
-set_option linter.unnecessarySimpa false in
-theorem IntervalSet.insert_range_loop0.spec (ord : core.cmp.Ord T) (cp : core.marker.Copy T)
+theorem IntervalSet.merge_from_loop.spec (ord : core.cmp.Ord T) (cp : core.marker.Copy T)
     (ho : LawfulOrd ord) (self : IntervalSet T) (a b lo hi : T) (i j : Usize)
     (hv : Valid self.ranges.val)
     (hge : ∀ k, i.val ≤ k → k < self.ranges.val.length → a ≤ self.ranges.val[k]!.hi)
     (h : merge_inv self.ranges.val i.val a b lo hi j.val) :
-    IntervalSet.insert_range_loop0 ord cp self b lo hi j ⦃ r =>
-      r.1 = self.ranges ∧ merge_inv self.ranges.val i.val a b r.2.1 r.2.2.1 r.2.2.2.val ∧
-      (r.2.2.2.val < self.ranges.val.length → b < self.ranges.val[r.2.2.2.val]!.lo) ⦄ := by
-  unfold IntervalSet.insert_range_loop0
+    IntervalSet.merge_from_loop ord cp self b lo hi j ⦃ r =>
+      merge_inv self.ranges.val i.val a b r.1 r.2.1 r.2.2.val ∧
+      (r.2.2.val < self.ranges.val.length → b < self.ranges.val[r.2.2.val]!.lo) ⦄ := by
+  unfold IntervalSet.merge_from_loop
   apply loop.spec_decr_nat (fun p => self.ranges.val.length - p.2.2.val)
     (fun p => merge_inv self.ranges.val i.val a b p.1 p.2.1 p.2.2.val) _ _ _ ?_ h
   clear h
   rintro ⟨lo, hi, j⟩ hinv
   simp only at hinv
-  unfold IntervalSet.insert_range_loop0.body
+  unfold IntervalSet.merge_from_loop.body
   simp only [ho.lt, ho.le, ho.gt]
   step*
   all_goals try (split_ifs <;> step*)
@@ -261,20 +260,39 @@ theorem IntervalSet.insert_range_loop0.spec (ord : core.cmp.Ord T) (cp : core.ma
     -- Exit: the next range starts after b, or there is none.
     | exact ⟨hinv, fun _ => by order⟩
     | exact ⟨hinv, fun h => absurd h (by scalar_tac)⟩
-    | fail "insert_range merge loop: no proof for this part"
+    | fail "merge_from loop: no proof for this part"
+
+/-- `merge_from i a b` merges `[a, b)` with the ranges from `i` on that
+overlap or touch it, when `i` is the first range that ends at or after `a`. -/
+theorem IntervalSet.merge_from.spec (ord : core.cmp.Ord T) (cp : core.marker.Copy T)
+    (ho : LawfulOrd ord) (self : IntervalSet T) (i : Usize) (a b : T)
+    (hv : Valid self.ranges.val) (hab : a < b) (hfirst : IsFirstEnding self.ranges.val a i.val) :
+    IntervalSet.merge_from ord cp self i a b ⦃ r =>
+      merge_inv self.ranges.val i.val a b r.1 r.2.1 r.2.2.val ∧
+      (r.2.2.val < self.ranges.val.length → b < self.ranges.val[r.2.2.val]!.lo) ⦄ := by
+  unfold IntervalSet.merge_from
+  apply IntervalSet.merge_from_loop.spec ord cp ho self a b a b i i hv hfirst.2.2
+  -- On entry, [lo, hi) = [a, b) and no range has been merged yet.
+  refine ⟨le_refl _, hfirst.1, le_refl _, hab, le_refl _, Or.inl rfl, Or.inl rfl, fun x => ?_⟩
+  simp only [MemBetween]
+  constructor
+  · intro h; exact Or.inl h
+  · rintro (h | ⟨k, h1, h2, -⟩)
+    · exact h
+    · omega
 
 omit [LinearOrder T] [Inhabited T] in
 /-- The first copy loop copies `v[0..i]`. -/
-theorem IntervalSet.insert_range_loop1.spec (v : alloc.vec.Vec (Range T)) (i : Usize)
+theorem IntervalSet.splice_loop0.spec (v : alloc.vec.Vec (Range T)) (i : Usize)
     (out : alloc.vec.Vec (Range T)) (k : Usize)
     (hi : i.val ≤ v.val.length) (hk : k.val ≤ i.val) (hout : out.val = v.val.take k.val) :
-    IntervalSet.insert_range_loop1 v i out k ⦃ r => r.val = v.val.take i.val ⦄ := by
-  unfold IntervalSet.insert_range_loop1
+    IntervalSet.splice_loop0 v i out k ⦃ r => r.val = v.val.take i.val ⦄ := by
+  unfold IntervalSet.splice_loop0
   apply loop.spec_decr_nat (fun p => i.val - p.2.val)
     (fun p => p.2.val ≤ i.val ∧ p.1.val = v.val.take p.2.val) _ _ _ ?_ ⟨hk, hout⟩
   rintro ⟨out, k⟩ ⟨hk, hout⟩
   simp only at hk hout
-  unfold IntervalSet.insert_range_loop1.body
+  unfold IntervalSet.splice_loop0.body
   step*
   · refine ⟨by scalar_tac, ?_, by scalar_tac⟩
     simp only [out1_post, hout, k1_post, r_post]
@@ -283,19 +301,19 @@ theorem IntervalSet.insert_range_loop1.spec (v : alloc.vec.Vec (Range T)) (i : U
 
 omit [LinearOrder T] [Inhabited T] in
 /-- The second copy loop appends `v[j..]`. -/
-theorem IntervalSet.insert_range_loop2.spec (v : alloc.vec.Vec (Range T))
+theorem IntervalSet.splice_loop1.spec (v : alloc.vec.Vec (Range T))
     (out : alloc.vec.Vec (Range T)) (pre : List (Range T)) (j k : Usize)
     (hjk : j.val ≤ k.val) (hk : k.val ≤ v.val.length)
     (hroom : pre.length + (v.val.length - j.val) ≤ Usize.max)
     (hout : out.val = pre ++ (v.val.drop j.val).take (k.val - j.val)) :
-    IntervalSet.insert_range_loop2 v out k ⦃ r => r.val = pre ++ v.val.drop j.val ⦄ := by
-  unfold IntervalSet.insert_range_loop2
+    IntervalSet.splice_loop1 v out k ⦃ r => r.val = pre ++ v.val.drop j.val ⦄ := by
+  unfold IntervalSet.splice_loop1
   apply loop.spec_decr_nat (fun p => v.val.length - p.2.val)
     (fun p => j.val ≤ p.2.val ∧ p.2.val ≤ v.val.length ∧
       p.1.val = pre ++ (v.val.drop j.val).take (p.2.val - j.val)) _ _ _ ?_ ⟨hjk, hk, hout⟩
   rintro ⟨out, k⟩ ⟨hjk, hk, hout⟩
   simp only at hjk hk hout
-  unfold IntervalSet.insert_range_loop2.body
+  unfold IntervalSet.splice_loop1.body
   step*
   · -- `push` needs room for one more range.
     rw [hout]; simp; scalar_tac
@@ -306,6 +324,20 @@ theorem IntervalSet.insert_range_loop2.spec (v : alloc.vec.Vec (Range T))
       List.getElem?_eq_getElem (show k.val < v.val.length by scalar_tac)]
   · have hk' : k.val = v.val.length := by scalar_tac
     rw [hout, hk', List.take_of_length_le (by simp)]
+
+omit [LinearOrder T] [Inhabited T] in
+/-- `splice v i r j` is `v[..i] ++ [r] ++ v[j..]`. It needs room for one more range. -/
+theorem IntervalSet.splice.spec (ord : core.cmp.Ord T) (cp : core.marker.Copy T)
+    (v : alloc.vec.Vec (Range T)) (i : Usize) (r : Range T) (j : Usize)
+    (hij : i.val ≤ j.val) (hj : j.val ≤ v.val.length) (hroom : v.val.length < Usize.max) :
+    IntervalSet.splice ord cp v i r j ⦃ out => out.val = v.val.take i.val ++ r :: v.val.drop j.val ⦄ := by
+  unfold IntervalSet.splice
+  step with IntervalSet.splice_loop0.spec as ⟨ out, hout ⟩
+  · simp
+  step*
+  step with IntervalSet.splice_loop1.spec v out1 (v.val.take i.val ++ [r]) j j as ⟨ out2, hout2 ⟩
+  · simp [out1_post, hout]
+  simpa only [List.append_assoc, List.singleton_append] using hout2
 
 /-! ### The new list -/
 
@@ -419,29 +451,13 @@ theorem IntervalSet.insert_range.spec (ord : core.cmp.Ord T) (cp : core.marker.C
   obtain ⟨hil, hlt, hge⟩ := hfirst
   have hbefore : i.val > 0 → self.ranges.val[i.val - 1]!.hi < a :=
     fun h => hlt _ (by omega)
-  step with IntervalSet.insert_range_loop0.spec ord cp ho self a b a b i i hv hge as
-    ⟨ v, lo, hi, j, hv0, hmerge, hstop ⟩
-  · -- On entry, [lo, hi) = [a, b) and no range has been merged yet.
-    refine ⟨le_refl _, hil, le_refl _, hab, le_refl _, Or.inl rfl, Or.inl rfl, fun x => ?_⟩
-    simp only [MemBetween]
-    constructor
-    · intro h; exact Or.inl h
-    · rintro (h | ⟨k, h1, h2, -⟩)
-      · exact h
-      · omega
-  subst hv0
+  step with IntervalSet.merge_from.spec ord cp ho self i a b hv hab ⟨hil, hlt, hge⟩ as
+    ⟨ lo, hi, j, hmerge, hstop ⟩
   have hgaps := hmerge.gaps hv hbefore hstop
   obtain ⟨hij, hjl, hlo, -, hhi, -, -, hmem⟩ := hmerge
-  step with IntervalSet.insert_range_loop1.spec as ⟨ out, hout ⟩
-  · simp
-  -- `push` of the merged range: room comes from `hroom`.
-  step*
-  step with IntervalSet.insert_range_loop2.spec self.ranges out1
-    (self.ranges.val.take i.val ++ [Range.mk lo hi]) j j as ⟨ out2, hout2 ⟩
-  -- Its preconditions: room for v[j..], and out1 = v[..i] ++ [merged].
-  · simp [out1_post, hout]
-  simp only [List.append_assoc, List.singleton_append] at hout2
-  rw [hout2]
+  step with IntervalSet.splice.spec ord cp self.ranges i (Range.mk lo hi) j hij hjl hroom as
+    ⟨ out, hout ⟩
+  simp only [hout]
   refine ⟨hv.splice hij hjl (by order) hgaps.1 hgaps.2, fun x => ?_⟩
   rw [Mem.splice x hij hjl, Mem.split x, hmem x]
   -- Before i, [a, b) or the merged ranges, from j on: the same on both sides.
