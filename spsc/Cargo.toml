@@ -1,0 +1,13 @@
+[package]
+name = "spsc"
+version = "0.1.0"
+edition = "2024"
+description = "A lock-free single-producer, single-consumer ring buffer, checked with loom, a stress test and (transcribed) Verus."
+
+[dependencies]
+
+[target.'cfg(loom)'.dependencies]
+loom = "0.7"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(loom)'] }
