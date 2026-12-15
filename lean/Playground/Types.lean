@@ -20,6 +20,13 @@ set_option maxRecDepth 2048
 
 namespace playground
 
+/-- [playground::barrett::Barrett]
+    Source: 'src/barrett.rs', lines 26:0-29:1
+    Visibility: public -/
+structure barrett.Barrett where
+  q : Std.U32
+  m : Std.U64
+
 /-- [playground::interval_set::Range]
     Source: 'src/interval_set.rs', lines 56:0-59:1
     Visibility: public -/
@@ -32,5 +39,12 @@ structure interval_set.Range (T : Type _) where
     Visibility: public -/
 structure interval_set.IntervalSet (T : Type _) where
   ranges : alloc.vec.Vec (interval_set.Range T)
+
+/-- [playground::montgomery::Montgomery]
+    Source: 'src/montgomery.rs', lines 34:0-38:1
+    Visibility: public -/
+structure montgomery.Montgomery where
+  q : Std.U32
+  qinv : Std.U32
 
 end playground

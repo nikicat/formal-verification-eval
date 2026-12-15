@@ -345,6 +345,45 @@ fact: when the merge loop stops, the next range must start after `b`
 (Lean: `lean/PlaygroundBuggy/IntervalSet.lean`; Verus:
 `verus/demo_interval_set.rs`, which reuses the lemmas of `proofs.rs`).
 
+## Nonlinear arithmetic: Barrett reduction
+
+`src/barrett.rs` computes `x mod q` the way cryptographic code does, with a
+multiply and a shift instead of a division: `Barrett::new(q)` stores
+`m = ⌊2³²/q⌋`, and `reduce(x)` estimates the quotient as `⌊x·m / 2³²⌋` and
+corrects it at most once. Lean (`lean/Playground/Barrett.lean`) and Verus
+(`src/barrett.rs` itself) prove `reduce(x) == x % q` for every `x: u32`
+and `q > 1`, and that nothing overflows. The key fact in both is that the
+estimate is never too big and at most one too small, from
+`m·q ≤ 2³² < m·q + q`.
+
+The demo version (`demo/src/barrett.rs`) rounds `m` up. Then the estimate
+can be one too big and `x - quot·q` underflows; for `q = 3329` the first
+such `x` is 2 173 836, so its test of every `x` below 100 000 passes. Both
+proof attempts fail at "the estimate is never too big"
+(`lean/PlaygroundBuggy/Barrett.lean`, `verus/demo_barrett.rs`).
+
+## Modular arithmetic: Montgomery reduction
+
+`src/montgomery.rs` computes `t·2⁻³² mod q` for odd `q < 2³¹`: `new(q)`
+finds `q' = -q⁻¹ mod 2³²` with four Newton steps on wrapping `u32`
+arithmetic, and `reduce(t)` adds the multiple of `q` that makes `t`
+divisible by `2³²`, then shifts. Lean (`lean/Playground/Montgomery.lean`)
+and Verus (`src/montgomery.rs`, lemmas in `src/montgomery/proofs.rs`)
+prove that `q·q' ≡ -1 (mod 2³²)`, and that `reduce(t)` is below `q` with
+`reduce(t)·2³² ≡ t (mod q)`.
+
+Lean works in `ZMod (2^32)`, where wrapping arithmetic is ring arithmetic:
+each Newton step squares the error `1 - q·x`, and `8 ∣ 1 - q²` for odd `q`.
+Verus checks each Newton step by bit-blasting (`by (bit_vector)`), and
+the divisibility with integer lemmas from vstd; see
+[EVALUATION.md](EVALUATION.md).
+
+The demo version (`demo/src/montgomery.rs`) stops after three Newton
+steps. For the NTT-friendly primes its test uses (3329, 8380417) that
+already gives all 32 bits, but for `q = 3` it gives 24, and `reduce(1)`
+returns 0 instead of 1. Both proof attempts fail at that step
+(`lean/PlaygroundBuggy/Montgomery.lean`, `verus/demo_montgomery.rs`).
+
 ## Layout
 
 ```
@@ -368,6 +407,15 @@ src/interval_set/order.rs        …and T's order, with the laws of a total orde
 demo/src/interval_set.rs         its buggy version
 lean/Playground/IntervalSet.lean its Lean specs and proofs
 verus/demo_interval_set.rs       the buggy version under the same contracts
+src/barrett.rs                   Barrett reduction, with its Verus proof
+demo/src/barrett.rs              its buggy version
+lean/Playground/Barrett.lean     its Lean proof
+verus/demo_barrett.rs            the buggy version under the same proof
+src/montgomery.rs                Montgomery reduction, with its Verus contracts…
+src/montgomery/proofs.rs         …and the lemmas that prove them (compiled by Verus only)
+demo/src/montgomery.rs           its buggy version
+lean/Playground/Montgomery.lean  its Lean proof
+verus/demo_montgomery.rs         the buggy version under the same contracts and lemmas
 go/intervalset/intervalset.go    the Go version: Gobra could not verify it
 verus/verus-version              the Verus release used locally and in CI
 go/sorted/sorted.go              the same functions in Go, with Gobra specs and lemmas
@@ -459,7 +507,7 @@ runs its container image, pinned by digest, and Go for the tests.
     Lean, fetches Mathlib's build cache, and runs `lake build`, which checks
     the proofs;
   - `make verify` (no `sorry`, standard axioms only) and `make demo-check`
-    (the buggy crate still fails with its five errors).
+    (the buggy crate still fails with its seven errors).
 
 To bump Aeneas, pick a commit that has a
 [nightly release](https://github.com/AeneasVerif/aeneas/releases), set it in
