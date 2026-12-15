@@ -5,3 +5,6 @@ edition = "2024"
 description = "The pre-verification version of ../src/lib.rs, with the bugs the Lean proofs found."
 
 [dependencies]
+
+[dev-dependencies]
+proptest = "1.12.0"

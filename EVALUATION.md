@@ -273,6 +273,68 @@ was proved instead.
   six rewrites), ~2 s. Verus: ~170 lines of specs and proofs for twelve
   functions (nine as written, three rewrites), ~4 s.
 
+## Property-based testing
+
+How much of what the proofs found would property-based testing (PBT) have
+found? `pbt/properties.rs` states the specs of `src/` as proptest
+properties, once. `tests/pbt.rs` runs them against the fixed crate, where
+they hold. `demo/examples/pbt.rs` (`make pbt-demo`) runs them against the
+planted bugs: 20 independent runs of up to 10 000 cases each. Each property
+has two generators:
+- **plain**: uniform over the input types, as written without knowing
+  where the bugs are;
+- **informed**: chosen with the domain in mind: small key ranges, so that
+  keys repeat and ranges touch; edge values; the NTT primes the reductions
+  are used with.
+
+`lean/PlaygroundBuggy/Plausible.lean` (`make plausible-demo`) runs the same
+checks with Plausible, Lean's QuickCheck, on the extracted Lean. Its
+default `Nat` generator stays below 100; `W32` is uniform below 2³².
+
+| Bug (found by the proofs) | proptest, plain | proptest, informed | Plausible, `Nat` | Plausible, `W32` |
+|---|---|---|---|---|
+| `isqrt`: `mid * mid` overflows | found (1st case) | found (1st case) | missed | found |
+| `isqrt`: `hi - lo + 1` overflows at `n = u32::MAX` (not planted) | missed | found, behind the first bug | missed | missed |
+| `lower_bound`: `len - 1` when `x` is above every element | found | found | found¹ | found¹ |
+| `lower_bound`: underflow on an empty slice | found (~6 cases) | found | found | found |
+| `IntervalSet`: touching ranges not merged | missed | found (~22 cases) | found | missed |
+| Barrett: `m` rounded up, `x - quot·q` underflows | found (~2 cases) | found | missed | found |
+| Montgomery: three Newton steps, not four | found (1st case) | **missed**: the NTT primes hide it | found (`q = 3`) | found |
+| BST: a duplicate key goes right | missed | found (1st case) | found | missed |
+| **Found** | **5 of 8** | **7 of 8** | **5 of 8** | **5 of 8** |
+
+¹ The property fails, but shrinking reports only the empty-slice case.
+proptest counts the two as separate kinds of failure; Plausible shows one.
+
+- **With the right generator, PBT finds every bug, in milliseconds.** Each
+  found bug fails within the first ~20 cases. A miss costs ~10 s for
+  200 000 cases and finds nothing.
+- **The generator decides what is found, and no single one finds
+  everything.** The uniform generator never makes two keys equal or two
+  ranges touch, so it misses the BST and `IntervalSet` bugs. The informed
+  one misses Montgomery: the NTT primes are the moduli the code is used
+  with, and the bug does not show for them, the same blind spot as the
+  hand-written unit test in `demo/src/montgomery.rs`. The unplanted
+  `isqrt` overflow shows only with `u32::MAX` among the edge values.
+- **This is a best case for PBT.** The generators were written knowing
+  where the bugs are. A proof needs no such knowledge: the Lean and Verus
+  attempts failed at each bug, including the one nobody planted.
+- **Cost.** The properties and generators are ~100 lines of Rust, about an
+  hour with the specs already written; the Lean checks are ~80 lines.
+  The proofs of the same functions are several hundred lines and days.
+  PBT is the cheap first pass, and its counterexamples are useful while a
+  proof is under way: a failing goal and a failing input point at the same
+  line.
+- **The specs have to be restated.** Verus specs on `Seq` and `Set` do not
+  run, so the properties are rewritten in plain Rust. Lean's are
+  propositions; Plausible needs a decidable `Bool` form, so they were
+  rewritten too, about as long as the Rust. The extracted code itself runs
+  under `#eval`, after unwrapping Aeneas's `Result` (an interaction tree
+  now) with `Result.match`.
+- **The race is out of reach for PBT.** `insert_shared_racy` needs a
+  writer to slip in between two locks: a schedule, not an input.
+  `demo/examples/race.rs` finds it by stress; only Verus proves its fix.
+
 ## Findings
 
 **1. The approach works.**
