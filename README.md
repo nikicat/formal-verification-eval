@@ -402,8 +402,10 @@ before the call and the one the caller sees once the borrow ends.
 The idiomatic `insert` is a loop that moves a `&mut` cursor down the tree
 and returns early when the key is already there. Aeneas translated that
 loop as is, into a recursive function. Verus proved the loop body but not
-the early `return`, so the shipped code recurses instead; see
-[EVALUATION.md](EVALUATION.md).
+the early `return`, because of a Verus bug
+([verus#3731](https://github.com/verus-lang/verus/issues/3731)); a loop
+reshaped to exit by `break` verifies, at about twice the proof text. The
+shipped code recurses; see [EVALUATION.md](EVALUATION.md).
 
 The demo version (`demo/src/bst.rs`) has no case for a key that is already
 there: a duplicate goes right, so the tree holds it twice and `insert`
