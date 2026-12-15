@@ -50,6 +50,7 @@ nothing panics or overflows.
 | Result | proved | proved | **not verified** |
 | Hand-written lines (no comments or blanks; the Rust is 71) | ~390 of proof | ~90 of contracts and invariants on the code, ~250 of lemmas | — |
 | Check time | a few seconds | ~1 s | 6–10 min per function, unfinished |
+| Planted bug (a range touching on the right is not merged; the hand-written test passes) | found: one unprovable goal | found: one failed lemma precondition | — |
 | Hard part | index arithmetic on the rebuilt list | Z3's resource limit: one big function had to be split into helpers, and `mem` made opaque | the tool (below) |
 
 - **Verus lost most of its lead.** On the three functions it needed a
@@ -102,7 +103,7 @@ needed a workaround for almost every function, and could not verify
 | Silicon times out on transitivity between products: a Z3 4.16 regression with the legacy arithmetic solver Silicon forces | filed: [silicon#1043](https://github.com/viperproject/silicon/issues/1043) |
 | A proof (`n/mid` fits in `uint32`) passed in some runs and failed in others | fixed here with a lemma |
 | Eliminating an `exists` (`var k int :\| …`) timed out on `InsertSorted` | open; that spec test was left out |
-| On a slice of structs, quantifiers with the trigger `{ rs[k] }` are silently unusable (`{ &rs[k] }` works) | not yet reported |
+| On a slice of structs, quantifiers with the trigger `{ rs[k] }` are silently unusable (`{ &rs[k] }` works) | filed: [gobra#1160](https://github.com/viperproject/gobra/issues/1160) |
 | Very slow on `IntervalSet` (minutes per function), with "unexpected Viper error" crashes | — |
 | The release notes show `var x T \|= P` from the PR description; the syntax that shipped is `var x T :\| P` | — |
 

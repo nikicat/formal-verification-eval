@@ -1,0 +1,198 @@
+//! The pre-verification `IntervalSet` of `demo/src/interval_set.rs`, with
+//! the contracts of `verus/interval_set.rs` and the same lemmas
+//! (`interval_set/proofs.rs`). EXPECTED TO FAIL with one error, at the call
+//! marked ✗.
+use vstd::prelude::*;
+
+#[path = "interval_set/proofs.rs"]
+mod proofs;
+use proofs::*;
+
+verus! {
+
+/// The half-open range `[lo, hi)`.
+#[derive(Clone, Copy)]
+pub struct Range {
+    pub lo: u32,
+    pub hi: u32,
+}
+
+/// The three invariants: every range is non-empty, and each ends before the
+/// next one starts (sorted, and neither overlapping nor touching).
+pub open spec fn valid(s: Seq<Range>) -> bool {
+    &&& forall|i: int| #![trigger s[i]] 0 <= i < s.len() ==> s[i].lo < s[i].hi
+    &&& forall|i: int| #![trigger s[i]] 0 <= i < s.len() - 1 ==> s[i].hi < s[i + 1].lo
+}
+
+/// `x` is in one of the ranges.
+#[verifier::opaque]
+pub open spec fn mem(s: Seq<Range>, x: int) -> bool {
+    exists|i: int| 0 <= i < s.len() && #[trigger] s[i].lo <= x < s[i].hi
+}
+
+pub struct IntervalSet {
+    ranges: Vec<Range>,
+}
+
+impl IntervalSet {
+    #[verifier::type_invariant]
+    spec fn inv(self) -> bool {
+        valid(self.ranges@)
+    }
+
+    /// The ranges, as a sequence.
+    pub closed spec fn view(self) -> Seq<Range> {
+        self.ranges@
+    }
+
+    /// Whether `x` is in the set.
+    pub closed spec fn has(self, x: int) -> bool {
+        mem(self.ranges@, x)
+    }
+
+    pub fn new() -> (r: IntervalSet)
+        ensures
+            forall|x: int| !r.has(x),
+    {
+        reveal(mem);
+        IntervalSet { ranges: Vec::new() }
+    }
+
+    /// The index of the first range with `hi >= x`, or the number of ranges.
+    fn first_ending_at_or_after(&self, x: u32) -> (r: usize)
+        ensures
+            is_first_ending(self.ranges@, x as int, r as int),
+    {
+        proof { use_type_invariant(self) }
+        let mut lo: usize = 0;
+        let mut hi: usize = self.ranges.len();
+        while lo < hi
+            invariant
+                valid(self.ranges@),
+                lo <= hi <= self.ranges@.len(),
+                forall|k: int| 0 <= k < lo ==> #[trigger] self.ranges@[k].hi < x,
+                forall|k: int| hi <= k < self.ranges@.len() ==> x <= #[trigger] self.ranges@[k].hi,
+            decreases hi - lo,
+        {
+            let mid = lo + (hi - lo) / 2;
+            if self.ranges[mid].hi < x {
+                proof { lemma_ends_before(self.ranges@, mid as int, x as int) }
+                lo = mid + 1;
+            } else {
+                proof { lemma_ends_after(self.ranges@, mid as int, x as int) }
+                hi = mid;
+            }
+        }
+        lo
+    }
+
+    /// Whether `x` is in the set.
+    pub fn contains(&self, x: u32) -> (r: bool)
+        ensures
+            r == self.has(x as int),
+    {
+        proof { use_type_invariant(self) }
+        let i = self.first_ending_at_or_after(x);
+        proof { lemma_only_candidate(self.ranges@, i as int, x as int) }
+        i < self.ranges.len() && self.ranges[i].lo <= x && x < self.ranges[i].hi
+    }
+
+    /// Merges `[a, b)` with the ranges from `i` on that overlap or touch it.
+    /// Returns the merged range `[lo, hi)` and the first range `j` after it.
+    fn merge_from(&self, i: usize, a: u32, b: u32) -> (r: (u32, u32, usize))
+        requires
+            valid(self.ranges@),
+            a < b,
+            is_first_ending(self.ranges@, a as int, i as int),
+        ensures
+            ({
+                let (lo, hi, j) = r;
+                let s = self.ranges@;
+                &&& i <= j <= s.len()
+                &&& lo <= a < b <= hi
+                &&& i > 0 ==> s[i - 1].hi < lo
+                &&& j < s.len() ==> hi < s[j as int].lo
+                &&& covers(s, i as int, j as int, a as int, b as int, lo as int, hi as int)
+            }),
+    {
+        let mut lo = a;
+        let mut hi = b;
+        let mut j = i;
+        proof { lemma_merge_start(self.ranges@, i as int, a as int, b as int) }
+        while j < self.ranges.len() && self.ranges[j].lo < b // BUG: should be `<= b`
+            invariant
+                merge_inv(self.ranges@, i as int, j as int, a as int, b as int, lo as int, hi as int),
+            decreases self.ranges@.len() - j,
+        {
+            let r = self.ranges[j];
+            proof { lemma_merge_step(self.ranges@, i as int, j as int, a as int, b as int, lo as int, hi as int) }
+            if r.lo < lo {
+                lo = r.lo;
+            }
+            if r.hi > hi {
+                hi = r.hi;
+            }
+            j += 1;
+        }
+        // ✗ The lemma needs the loop to have stopped at a range starting
+        // after b; this one may start exactly at b, and touch [lo, hi).
+        proof { lemma_merge_end(self.ranges@, i as int, j as int, a as int, b as int, lo as int, hi as int) }
+        (lo, hi, j)
+    }
+
+    /// The new ranges: `s[..i]`, then `[lo, hi)`, then `s[j..]`.
+    fn splice(v: &Vec<Range>, i: usize, r: Range, j: usize) -> (out: Vec<Range>)
+        requires
+            i <= j <= v@.len(),
+            v@.len() < usize::MAX,
+        ensures
+            out@ == spliced(v@, i as int, j as int, r),
+    {
+        let mut out: Vec<Range> = Vec::new();
+        let mut k: usize = 0;
+        while k < i
+            invariant
+                i <= j <= v@.len(),
+                k <= i,
+                out@ == v@.subrange(0, k as int),
+            decreases i - k,
+        {
+            out.push(v[k]);
+            k += 1;
+        }
+        out.push(r);
+        let ghost mid = out@;
+        let mut k: usize = j;
+        while k < v.len()
+            invariant
+                j <= k <= v@.len(),
+                out@ == mid + v@.subrange(j as int, k as int),
+            decreases v@.len() - k,
+        {
+            out.push(v[k]);
+            k += 1;
+        }
+        out
+    }
+
+    /// Adds every value of `[a, b)` to the set.
+    pub fn insert_range(&mut self, a: u32, b: u32)
+        requires
+            old(self).view().len() < usize::MAX,
+        ensures
+            forall|x: int| #[trigger] final(self).has(x) <==> (old(self).has(x) || (a <= x < b)),
+    {
+        proof { use_type_invariant(&*self) }
+        if a >= b {
+            return;
+        }
+        let i = self.first_ending_at_or_after(a);
+        let (lo, hi, j) = self.merge_from(i, a, b);
+        let r = Range { lo, hi };
+        let out = Self::splice(&self.ranges, i, r, j);
+        proof { lemma_splice(self.ranges@, i as int, j as int, a as int, b as int, r) }
+        self.ranges = out;
+    }
+}
+
+} // verus!

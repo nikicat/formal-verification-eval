@@ -3,7 +3,10 @@
 //!
 //! The pre-verification version of `../src/lib.rs`. Both functions contain
 //! bugs that the unit tests below do not catch; the Lean proof attempt in
-//! `lean/PlaygroundBuggy/Spec.lean` is what catches them.
+//! `lean/PlaygroundBuggy/Spec.lean` is what catches them. The buggy
+//! `IntervalSet` is in `interval_set.rs`.
+
+pub mod interval_set;
 
 /// Integer square root: the largest `r` with `r * r <= n`.
 ///

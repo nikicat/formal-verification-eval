@@ -1,2 +1,3 @@
 import PlaygroundBuggy.Funs
 import PlaygroundBuggy.Spec
+import PlaygroundBuggy.IntervalSet
