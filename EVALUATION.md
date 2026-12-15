@@ -223,9 +223,9 @@ tree.
 
 | | Aeneas + Lean | Verus |
 |---|---|---|
-| Result | proved | proved, after rewriting the `insert` loop (as recursion, or as a loop that stops at the key) |
+| Result | proved | proved: the recursion; the loop as written only with loop isolation turned off |
 | Proof and specs (no comments or blanks; the Rust is ~60) | ~115 lines | ~60 lines |
-| Iterations | ~9 builds, mostly tactic syntax | ~12 runs on the loop (a dead end), then the recursion passed on the first run |
+| Iterations | ~9 builds, mostly tactic syntax | ~12 runs on the loop (stuck at the early `return`), then the recursion passed on the first run; the loop passed later, after a maintainer's hint |
 | Check time | ~1 s | ~1 s |
 | Planted bug (no case for a key already there: a duplicate goes right) | found: `scalar_tac` fails on `k < key` | found: the assertion `k < key` fails |
 
@@ -244,19 +244,27 @@ tree.
   updated in the body get around both, and the body verifies. But at the
   early `return`, inside the loop, Verus loses the link between the copy of
   `final(self)` and `final(self)` itself, and the postcondition fails,
-  although every fact about the copy is proved. This is a Verus bug, not
-  a design limit: an early `return` inside a loop loses the link between a
-  reborrow's final value and the parameter it was reborrowed from, even in
-  a four-line function with no tree
-  ([verus#3731](https://github.com/verus-lang/verus/issues/3731)). Leaving
-  the loop by `break` and returning after it does verify. A plain `break`
+  although every fact about the copy is proved. The same happens in a
+  four-line function with no tree
+  ([verus#3731](https://github.com/verus-lang/verus/issues/3731)). We
+  reported it as a bug; a maintainer explained it as loop isolation: Verus
+  checks a loop body knowing of what came before the loop only what the
+  invariant says, and the link from the copy to `final(self)` is a fact
+  from before the loop that no invariant can restate, since `final(self)`
+  cannot be named while `cur` borrows from it. That last part is the bug,
+  fixed in [verus#3732](https://github.com/verus-lang/verus/pull/3732).
+  Meanwhile `#[verifier::loop_isolation(false)]` keeps the facts from
+  before the loop in view, and with it the loop as written verifies
+  (`verus/bst_loop.rs`, ~70 lines for `insert`, same invariants; without
+  the attribute, the same file fails at the `return`). Leaving the loop by
+  `break` and returning after it also verifies. A plain `break`
   with a flag is rejected by rustc's borrow checker (`node` still borrows
   `cur` on that path), but a loop that stops *at* the key, by testing it
   through a shared borrow before taking `&mut node.left`, and checks
   `cur.is_some()` after the loop, verifies with the same invariants
   (~95 lines for `insert`, against ~45 for the recursion). The recursive
   version, with `old(cur)` and `final(cur)` in its contract, passed on the
-  first run, and is what the file keeps.
+  first run, and is what `src/bst.rs` keeps: the Lean proof is about it.
 - **Text and effort.** Verus needed about half of Lean's proof text: Z3
   unfolds the recursive spec functions and does the set reasoning, where
   Lean spells out each branch (`Set` extensionality, `omega` on the order
@@ -265,8 +273,9 @@ tree.
   code is what Rust programmers write: the translation is a functional
   program, so how the borrows are arranged does not matter for the proof.
   Verus's prophecies are the more direct model of `&mut`, and they work
-  well across calls. Inside loops they currently need the code reshaped
-  around an early-return bug.
+  well across calls. Inside loops, where a cursor borrows from the
+  parameter, they need a non-default setting (loop isolation off) and
+  knowing to reach for it: the error at the `return` does not point there.
 
 ## Idiomatic Rust: what each tool accepts
 
@@ -552,9 +561,11 @@ needed a workaround for almost every function, and could not verify
   `std`. One of those models is stricter than Rust: its `Vec::insert` fails
   at `index == len`.
 - **Verus:** a `&mut` cursor moved down a structure inside a loop could
-  not be verified with an early `return` from the loop
-  ([verus#3731](https://github.com/verus-lang/verus/issues/3731)); a loop
-  that exits by `break`, or recursion, could (see the binary search tree).
+  not be verified with an early `return` from the loop until loop
+  isolation was turned off
+  ([verus#3731](https://github.com/verus-lang/verus/issues/3731); see the
+  binary search tree). We took it for a bug; it was a design limit plus a
+  smaller bug.
 - **Aeneas:** most of `Iterator` beyond `next` has no model, so iterator
   chains have to become loops (see idiomatic Rust).
 - **SMT tools (Verus, Gobra):** a proof can time out or turn flaky after an

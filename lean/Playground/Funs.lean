@@ -45,13 +45,13 @@ def barrett.Barrett.reduce
   else ok r
 
 /-- [playground::bst::{playground::bst::Bst}::new]:
-    Source: 'src/bst.rs', lines 67:4-73:5
+    Source: 'src/bst.rs', lines 64:4-70:5
     Visibility: public -/
 def bst.Bst.new : Result bst.Bst := do
   ok { root := none }
 
 /-- [playground::bst::{playground::bst::Bst}::contains]: loop 0:
-    Source: 'src/bst.rs', lines 83:8-102:5
+    Source: 'src/bst.rs', lines 80:8-99:5
     Visibility: public -/
 @[rust_loop]
 def bst.Bst.contains_loop
@@ -68,14 +68,14 @@ def bst.Bst.contains_loop
 partial_fixpoint
 
 /-- [playground::bst::{playground::bst::Bst}::contains]:
-    Source: 'src/bst.rs', lines 76:4-102:5
+    Source: 'src/bst.rs', lines 73:4-99:5
     Visibility: public -/
 @[reducible]
 def bst.Bst.contains (self : bst.Bst) (key : Std.U32) : Result Bool := do
   bst.Bst.contains_loop key self.root
 
 /-- [playground::bst::insert_at]:
-    Source: 'src/bst.rs', lines 118:0-157:1 -/
+    Source: 'src/bst.rs', lines 115:0-154:1 -/
 def bst.insert_at
   (cur : Option bst.Node) (key : Std.U32) :
   Result (Bool × (Option bst.Node))
@@ -96,7 +96,7 @@ def bst.insert_at
 partial_fixpoint
 
 /-- [playground::bst::{playground::bst::Bst}::insert]:
-    Source: 'src/bst.rs', lines 105:4-114:5
+    Source: 'src/bst.rs', lines 102:4-111:5
     Visibility: public -/
 def bst.Bst.insert
   (self : bst.Bst) (key : Std.U32) : Result (Bool × bst.Bst) := do
