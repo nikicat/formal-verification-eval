@@ -2,7 +2,8 @@
 //! specs that its private contracts and loop invariants use, and the lemmas
 //! its `proof` blocks call.
 use super::order::*;
-use super::{in_range, mem, valid, Range};
+use super::{in_range, mem, valid};
+use super::Range;
 use vstd::laws_cmp::obeys_cmp;
 use vstd::prelude::*;
 

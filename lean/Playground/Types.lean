@@ -21,14 +21,14 @@ set_option maxRecDepth 2048
 namespace playground
 
 /-- [playground::interval_set::Range]
-    Source: 'src/interval_set.rs', lines 18:0-21:1
+    Source: 'src/interval_set.rs', lines 56:0-59:1
     Visibility: public -/
 structure interval_set.Range (T : Type _) where
   lo : T
   hi : T
 
 /-- [playground::interval_set::IntervalSet]
-    Source: 'src/interval_set.rs', lines 23:0-25:1
+    Source: 'src/interval_set.rs', lines 82:0-84:1
     Visibility: public -/
 structure interval_set.IntervalSet (T : Type _) where
   ranges : alloc.vec.Vec (interval_set.Range T)

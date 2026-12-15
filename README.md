@@ -132,9 +132,9 @@ Both run in CI as their own job, next to the Lean one.
 Lean, and you prove the specs in separate files with tactics. Verus checks
 Rust written inside `verus! { … }`: specs (`requires`/`ensures`), loop
 invariants and proof hints are annotations on the code, and Z3 proves them.
-Here the Verus version is a copy of `src/lib.rs`. In a project using Verus
-you would annotate the crate itself; nothing here checks that the copy stays
-in sync with `src/lib.rs`.
+Here the Verus version of these three functions is a copy of
+`src/lib.rs`, and nothing checks that the copy stays in sync. `IntervalSet`
+(below) avoids that: it is annotated in place, in `src/interval_set.rs`.
 
 **Same bugs, found by both.** `make verus-demo`:
 
@@ -313,8 +313,8 @@ the spec tests.
 
 `src/interval_set.rs` is a set of values of any `T: Ord + Copy`, stored as
 half-open ranges that are non-empty, sorted, and neither overlap nor touch. Lean
-(`lean/Playground/IntervalSet.lean`) and Verus (`verus/interval_set.rs`)
-both prove that `contains(x)` is exactly membership, and that
+(`lean/Playground/IntervalSet.lean`) and Verus (`src/interval_set.rs`
+itself) both prove that `contains(x)` is exactly membership, and that
 `insert_range(a, b)` keeps the three invariants and adds exactly `[a, b)`.
 Gobra could not verify the Go version (`go/intervalset/`, on `uint32`);
 see [EVALUATION.md](EVALUATION.md).
@@ -326,11 +326,16 @@ Both proofs are generic, and state what they need from `T`'s `Ord`:
 - **Verus:** `obeys_cmp::<T>()`, vstd's statement that `T`'s comparisons are
   a total order, which vstd proves for the integer types. It is part of the
   type invariant, so only `new` requires it. The order laws the proofs use
-  are proved once, in `verus/interval_set/order.rs`.
+  are proved once, in `src/interval_set/order.rs`.
 
-In Verus, `verus/interval_set.rs` keeps only the code, its contracts and
+**One file for cargo, Verus and Aeneas.** `src/interval_set.rs` is
+written inside `verus! { ... }` and keeps only the code, its contracts and
 loop invariants; each proof step is a one-line call to a lemma in
-`verus/interval_set/proofs.rs`.
+`src/interval_set/proofs.rs`. In a normal build the macro erases
+everything that is not executable code, so `cargo` and Charon see plain
+Rust (`vstd` is a dependency only for the macro). Imports and modules used
+only by the proofs are behind `#[cfg(verus_keep_ghost)]`, which only Verus
+sets. `make verus` checks `src/lib.rs` as well as `verus/lib.rs`.
 
 The demo version (`demo/src/interval_set.rs`) does not merge a range that
 starts exactly where the inserted one ends. Inserting `[5, 10)` then
@@ -357,12 +362,11 @@ verus/lib.rs                     the same functions and specs, verified with Ver
 verus/concurrent.rs              threads sharing the sorted Vec behind a lock with an invariant
 verus/spec_checks.rs             checks on the Verus specs
 verus/demo.rs                    the original buggy code under the Verus specs, and a racy insert
-src/interval_set.rs              IntervalSet<T>: a set as sorted, disjoint ranges
+src/interval_set.rs              IntervalSet<T>: a set as sorted, disjoint ranges, with its Verus contracts…
+src/interval_set/proofs.rs       …the Verus lemmas that prove them (compiled by Verus only)…
+src/interval_set/order.rs        …and T's order, with the laws of a total order proved for it
 demo/src/interval_set.rs         its buggy version
 lean/Playground/IntervalSet.lean its Lean specs and proofs
-verus/interval_set.rs            its Verus code and contracts…
-verus/interval_set/proofs.rs     …and the lemmas that prove them
-verus/interval_set/order.rs      T's order, and the laws of a total order proved for it
 verus/demo_interval_set.rs       the buggy version under the same contracts
 go/intervalset/intervalset.go    the Go version: Gobra could not verify it
 verus/verus-version              the Verus release used locally and in CI

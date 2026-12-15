@@ -6,8 +6,9 @@
 #   make demo     the failing proof attempt on the buggy crate, and the bugs in Rust
 #   make all      test + extract + verify
 #
-# Verus, on the annotated copy in verus/ (see README, "Aeneas vs Verus"):
-#   make verus        verify verus/lib.rs
+# Verus (see README, "Aeneas vs Verus"):
+#   make verus        verify src/lib.rs (IntervalSet, annotated in place) and
+#                     verus/lib.rs (an annotated copy of the other functions)
 #   make verus-demo   verus/demo.rs, the buggy code: expected to fail
 #
 # Gobra (Go), on go/ (see README, "Go: Gobra"):
@@ -67,6 +68,7 @@ VERUS_FLAGS := --crate-type=lib --expand-errors
 VERUS_ERRORS := ^error: (possible arithmetic|invariant not satisfied|postcondition not satisfied|assertion failed|precondition not satisfied)
 
 verus:
+	$(VERUS) $(VERUS_FLAGS) src/lib.rs
 	$(VERUS) $(VERUS_FLAGS) verus/lib.rs
 
 # Expected to fail: one error per bug (the five above, plus a race).

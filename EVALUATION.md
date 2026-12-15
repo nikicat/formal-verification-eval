@@ -48,7 +48,7 @@ nothing panics or overflows.
 | | Aeneas + Lean | Verus | Gobra |
 |---|---|---|---|
 | Result | proved | proved | **not verified** |
-| Hand-written lines (no comments or blanks; the Rust is 71) | ~385 of proof | ~105 of contracts and invariants on the code, ~300 of lemmas, ~130 of order laws | — |
+| Hand-written lines (no comments or blanks; the Rust is 71) | ~400 of proof | ~105 of contracts and invariants on the code, ~300 of lemmas, ~130 of order laws | — |
 | Generic over `T` | any `LinearOrder` the `Ord` instance computes; proved for `u32` | any `T` with vstd's `obeys_cmp::<T>()`, which vstd proves for integers | no (`uint32`) |
 | Check time | a few seconds | ~1 s | 6–10 min per function, unfinished |
 | Planted bug (a range touching on the right is not merged; the hand-written test passes) | found: one unprovable goal | found: one failed lemma precondition | — |
@@ -56,13 +56,23 @@ nothing panics or overflows.
 
 - **Verus lost its lead.** On the three functions it needed a quarter of
   Lean's proof text; here it needs about as much (~400 lines against
-  ~385, plus ~130 for the order laws). Invariants over sequences and "for every `x`" specs need
+  ~400, plus ~130 for the order laws). Invariants over sequences and "for every `x`" specs need
   explicit witnesses (`choose`), triggers and case splits, which is the
   same work Lean asks for, written in a different syntax.
-- **Verus specs and proofs can be kept apart.** `verus/interval_set.rs`
+- **Verus specs and proofs can be kept apart.** `src/interval_set.rs`
   holds the code, its contracts and loop invariants, with each proof step
-  a one-line lemma call; the lemmas live in `verus/interval_set/proofs.rs`.
+  a one-line lemma call; the lemmas live in `src/interval_set/proofs.rs`.
   The contracts themselves have to stay on the functions.
+- **One source serves cargo, Verus and Aeneas.** `src/interval_set.rs` is
+  the Verus-annotated file itself, not a copy. In a normal build the
+  `verus!` macro erases specs, proofs and ghost code, so `cargo` and
+  Charon see plain Rust, and the Lean proof is about the same code Verus
+  checks. The costs: a `vstd` dependency, `#[cfg(verus_keep_ghost)]` on
+  the imports and modules only the proofs use, `&self.ranges` instead of
+  `as_slice()` (Aeneas has no model of it), and the code takes the shape
+  Verus wants (`insert_range` split into `merge_from` and `splice`). Lean
+  did not mind the split: its proof was ported in two compile rounds, all
+  lemmas reused, at about the same length (~400 lines).
 - **Generic code costs little in Lean, more in Verus.** The code only
   compares bounds, so the proofs carry over to any total order. In Lean,
   Mathlib supplies the order theory: the facts `omega` proved on integers
@@ -138,8 +148,11 @@ three ways:
 **6. Drift between proofs and code** is not a problem when the proofs sit
 on the shipped code (Verus, Gobra), or when CI regenerates the model and
 diffs it against the checked-in copy (Aeneas, `make check-fresh`). It is
-a problem for this repo's Verus copy of `src/lib.rs`: nothing checks that
-the two stay identical.
+a problem for this repo's Verus copy of the three functions of
+`src/lib.rs` (`verus/lib.rs`): nothing checks that the two stay identical.
+`IntervalSet` shows the fix: annotate the shipped file, which `cargo` and
+Aeneas still build. What no tool catches is spec drift, a spec that no
+longer says what was meant; that takes review.
 
 ## Recommendations
 
