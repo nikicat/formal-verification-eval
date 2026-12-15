@@ -224,9 +224,9 @@ was proved instead.
 | `a.iter().map(\|&x\| x as u64).sum()` | rewrite: no model of `Map` or `Sum` | as written: `ensures` on the closure, ~25 lines of proof |
 | `for &x in a { … }` | as written | as written: a loop invariant |
 | `for i in 0..n { … }` | as written | as written: a loop invariant |
-| `.filter(…).count()` | rewrite: no model of `Filter` or `count` | rewrite: accepted, but vstd's `count` does not say it runs the predicate on every element, so the exact count cannot be proved |
+| `.filter(…).count()` | rewrite: no model of `Filter` or `count` | rewrite: accepted, but vstd's `count` does not say it runs the predicate on every element, so the exact count cannot be proved ([verus#3730](https://github.com/verus-lang/verus/issues/3730)) |
 | `.position(…)` | rewrite: no model | as written: `ensures` on the closure |
-| `.copied().max()` | rewrite: Aeneas crashes on `Iterator` | rewrite: rejected, no spec for `copied` and `max` |
+| `.copied().max()` | rewrite: Aeneas crashes on `copied` ([aeneas#1435](https://github.com/AeneasVerif/aeneas/issues/1435), [#1164](https://github.com/AeneasVerif/aeneas/issues/1164)) | rewrite: rejected, no spec for `copied` and `max` |
 | `.map(…).collect::<Vec<_>>()` | rewrite: no model of `Map` | as written: `ensures` on the closure |
 | `a.checked_add(b)?.checked_mul(2)` | rewrite to `match`: no model of `?` on `Option` | as written, nothing to add |
 | `x.map(…).unwrap_or(0)` | as written | as written: `ensures` on the closure |
@@ -249,7 +249,8 @@ was proved instead.
   model for. Those come out as axioms to write by hand (and trust), so six
   were rewritten as loops instead and `sort_by_key` was left out.
   `.copied().max()` crashed Aeneas, and so does the whole crate (at the
-  `Iterator` trait), so `idioms/charon.args` makes Charon start from only
+  `Iterator` trait): a method bound like `where Self: Iterator<Item = &'a T>`,
+  as on `copied` and `cloned`, fails a check in Aeneas (aeneas#1164), so `idioms/charon.args` makes Charon start from only
   the items Lean proves.
 - **A rewrite costs little code and a lot of proof.** Each rewrite is
   three to six lines of plain Rust. Its Lean proof is a loop invariant
