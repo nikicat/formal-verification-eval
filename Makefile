@@ -18,6 +18,7 @@
 # Property-based testing (see README, "Property-based testing"):
 #   make pbt-demo        proptest against the planted bugs: which are found
 #   make plausible-demo  Plausible on the extracted buggy Lean: expected to fail
+#   make go-pbt-demo     rapid and Go's fuzzer against go/demo's planted bugs
 #
 # For CI:
 #   make check-fresh       the checked-in generated Lean matches the Rust code
@@ -30,7 +31,7 @@ export PATH := $(HOME)/.elan/bin:$(PATH)
 LAKE := cd lean && lake
 
 .PHONY: all test extract verify demo check-fresh demo-check verus verus-demo verus-demo-check \
-  gobra gobra-demo gobra-demo-check check-trusted pbt-demo plausible-demo
+  gobra gobra-demo gobra-demo-check check-trusted pbt-demo plausible-demo go-pbt-demo
 
 all: test extract verify
 
@@ -63,6 +64,9 @@ pbt-demo:
 
 plausible-demo:
 	-$(LAKE) build PlaygroundBuggy.Funs && lake env lean PlaygroundBuggy/Plausible.lean
+
+go-pbt-demo:
+	cd go && go run ./demo/pbt
 
 check-fresh: extract
 	@git diff --exit-code -- lean/ || \
