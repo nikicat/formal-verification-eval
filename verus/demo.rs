@@ -2,11 +2,13 @@
 //! `verus/lib.rs`. EXPECTED TO FAIL: `make verus-demo` shows one error per
 //! bug: the same four that `lean/PlaygroundBuggy/Spec.lean` finds, a race in
 //! `insert_shared_racy`, which has no Aeneas counterpart, and the
-//! `IntervalSet` bug in `demo_interval_set.rs`, and the Barrett and
-//! Montgomery bugs in `demo_barrett.rs` and `demo_montgomery.rs`.
+//! `IntervalSet` bug in `demo_interval_set.rs`, the Barrett and
+//! Montgomery bugs in `demo_barrett.rs` and `demo_montgomery.rs`, and the
+//! binary search tree bug in `demo_bst.rs`.
 use vstd::prelude::*;
 
 pub mod demo_barrett;
+pub mod demo_bst;
 pub mod demo_interval_set;
 pub mod demo_montgomery;
 use vstd::rwlock::{RwLock, RwLockPredicate};

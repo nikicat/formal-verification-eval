@@ -47,7 +47,7 @@ verify:
 	  (! grep -q sorryAx) || \
 	  { echo "verify: a proof depends on sorry" >&2; exit 1; }
 
-# Expected to fail: seven unprovable goals, one per bug.
+# Expected to fail: eight unprovable goals, one per bug.
 demo:
 	-$(LAKE) build PlaygroundBuggy 2>&1 | grep -E -A30 '^error: .*(scalar_tac|order|nlinarith|linear_combination) failed' | grep -E '^error:|^⊢'
 	cd demo && cargo run -q --example counterexamples
@@ -57,7 +57,7 @@ check-fresh: extract
 	@git diff --exit-code -- lean/ || \
 	  { echo "check-fresh: generated Lean is stale; run 'make extract' and commit" >&2; exit 1; }
 
-DEMO_BUGS := 7
+DEMO_BUGS := 8
 demo-check:
 	@n=$$($(LAKE) build PlaygroundBuggy 2>&1 | grep -c -E '^error: .*(scalar_tac|order|nlinarith|linear_combination) failed'); \
 	  echo "demo: $$n unprovable goals (expected $(DEMO_BUGS))"; test "$$n" -eq $(DEMO_BUGS)
@@ -71,11 +71,11 @@ verus:
 	$(VERUS) $(VERUS_FLAGS) src/lib.rs
 	$(VERUS) $(VERUS_FLAGS) verus/lib.rs
 
-# Expected to fail: one error per bug (the seven above, plus a race).
+# Expected to fail: one error per bug (the eight above, plus a race).
 verus-demo:
 	-$(VERUS) $(VERUS_FLAGS) verus/demo.rs
 
-VERUS_DEMO_BUGS := 8
+VERUS_DEMO_BUGS := 9
 verus-demo-check:
 	@n=$$($(VERUS) $(VERUS_FLAGS) verus/demo.rs 2>&1 | grep -c -E '$(VERUS_ERRORS)'); \
 	  echo "verus demo: $$n errors (expected $(VERUS_DEMO_BUGS))"; test "$$n" -eq $(VERUS_DEMO_BUGS)

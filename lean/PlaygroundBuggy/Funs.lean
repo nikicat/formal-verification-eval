@@ -47,6 +47,62 @@ def barrett.Barrett.reduce
   then r - self.q
   else ok r
 
+/-- [playground_buggy::bst::{playground_buggy::bst::Bst}::new]:
+    Source: 'src/bst.rs', lines 20:4-22:5
+    Visibility: public -/
+def bst.Bst.new : Result bst.Bst := do
+  ok { root := none }
+
+/-- [playground_buggy::bst::{playground_buggy::bst::Bst}::contains]: loop 0:
+    Source: 'src/bst.rs', lines 27:8-37:5
+    Visibility: public -/
+@[rust_loop]
+def bst.Bst.contains_loop
+  (key : Std.U32) (cur : Option bst.Node) : Result Bool := do
+  match cur with
+  | none => ok false
+  | some node =>
+    if key < node.key
+    then bst.Bst.contains_loop key node.left
+    else
+      if key > node.key
+      then bst.Bst.contains_loop key node.right
+      else ok true
+partial_fixpoint
+
+/-- [playground_buggy::bst::{playground_buggy::bst::Bst}::contains]:
+    Source: 'src/bst.rs', lines 25:4-37:5
+    Visibility: public -/
+@[reducible]
+def bst.Bst.contains (self : bst.Bst) (key : Std.U32) : Result Bool := do
+  bst.Bst.contains_loop key self.root
+
+/-- [playground_buggy::bst::insert_at]:
+    Source: 'src/bst.rs', lines 46:0-61:1 -/
+def bst.insert_at
+  (cur : Option bst.Node) (key : Std.U32) :
+  Result (Bool × (Option bst.Node))
+  := do
+  match cur with
+  | none => ok (true, some (bst.Node.mk key none none))
+  | some node =>
+    if key < node.key
+    then
+      let (b, o) ← bst.insert_at node.left key
+      ok (b, some (bst.Node.mk node.key o node.right))
+    else
+      let (b, o) ← bst.insert_at node.right key
+      ok (b, some (bst.Node.mk node.key node.left o))
+partial_fixpoint
+
+/-- [playground_buggy::bst::{playground_buggy::bst::Bst}::insert]:
+    Source: 'src/bst.rs', lines 40:4-42:5
+    Visibility: public -/
+def bst.Bst.insert
+  (self : bst.Bst) (key : Std.U32) : Result (Bool × bst.Bst) := do
+  let (b, o) ← bst.insert_at self.root key
+  ok (b, { root := o })
+
 /-- [playground_buggy::interval_set::{impl core::clone::Clone for playground_buggy::interval_set::Range<T>}::clone]:
     Source: 'src/interval_set.rs', lines 26:9-26:14
     Visibility: public -/
@@ -332,7 +388,7 @@ def interval_set.IntervalSet.Insts.CoreDefaultDefault {T : Type _}
 }
 
 /-- [playground_buggy::isqrt]: loop body 0:
-    Source: 'src/lib.rs', lines 25:4-32:5
+    Source: 'src/lib.rs', lines 27:4-34:5
     Visibility: public -/
 @[rust_loop_body]
 def isqrt_loop.body
@@ -353,7 +409,7 @@ def isqrt_loop.body
   else ok (done lo)
 
 /-- [playground_buggy::isqrt]: loop 0:
-    Source: 'src/lib.rs', lines 25:4-32:5
+    Source: 'src/lib.rs', lines 27:4-34:5
     Visibility: public -/
 @[rust_loop]
 def isqrt_loop
@@ -363,14 +419,14 @@ def isqrt_loop
     (lo, hi)
 
 /-- [playground_buggy::isqrt]:
-    Source: 'src/lib.rs', lines 22:0-34:1
+    Source: 'src/lib.rs', lines 24:0-36:1
     Visibility: public -/
 @[reducible]
 def isqrt (n : Std.U32) : Result Std.U32 := do
   isqrt_loop n 0#u32 n
 
 /-- [playground_buggy::lower_bound]: loop body 0:
-    Source: 'src/lib.rs', lines 45:4-52:5
+    Source: 'src/lib.rs', lines 47:4-54:5
     Visibility: public -/
 @[rust_loop_body]
 def lower_bound_loop.body
@@ -390,7 +446,7 @@ def lower_bound_loop.body
   else ok (done lo)
 
 /-- [playground_buggy::lower_bound]: loop 0:
-    Source: 'src/lib.rs', lines 45:4-52:5
+    Source: 'src/lib.rs', lines 47:4-54:5
     Visibility: public -/
 @[rust_loop]
 def lower_bound_loop
@@ -402,7 +458,7 @@ def lower_bound_loop
     (lo, hi)
 
 /-- [playground_buggy::lower_bound]:
-    Source: 'src/lib.rs', lines 42:0-54:1
+    Source: 'src/lib.rs', lines 44:0-56:1
     Visibility: public -/
 def lower_bound (a : Slice Std.U32) (x : Std.U32) : Result Std.Usize := do
   let i := Slice.len a

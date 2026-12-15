@@ -44,6 +44,65 @@ def barrett.Barrett.reduce
   then r - self.q
   else ok r
 
+/-- [playground::bst::{playground::bst::Bst}::new]:
+    Source: 'src/bst.rs', lines 66:4-72:5
+    Visibility: public -/
+def bst.Bst.new : Result bst.Bst := do
+  ok { root := none }
+
+/-- [playground::bst::{playground::bst::Bst}::contains]: loop 0:
+    Source: 'src/bst.rs', lines 82:8-101:5
+    Visibility: public -/
+@[rust_loop]
+def bst.Bst.contains_loop
+  (key : Std.U32) (cur : Option bst.Node) : Result Bool := do
+  match cur with
+  | none => ok false
+  | some node =>
+    if key < node.key
+    then bst.Bst.contains_loop key node.left
+    else
+      if key > node.key
+      then bst.Bst.contains_loop key node.right
+      else ok true
+partial_fixpoint
+
+/-- [playground::bst::{playground::bst::Bst}::contains]:
+    Source: 'src/bst.rs', lines 75:4-101:5
+    Visibility: public -/
+@[reducible]
+def bst.Bst.contains (self : bst.Bst) (key : Std.U32) : Result Bool := do
+  bst.Bst.contains_loop key self.root
+
+/-- [playground::bst::insert_at]:
+    Source: 'src/bst.rs', lines 117:0-156:1 -/
+def bst.insert_at
+  (cur : Option bst.Node) (key : Std.U32) :
+  Result (Bool × (Option bst.Node))
+  := do
+  match cur with
+  | none => ok (true, some (bst.Node.mk key none none))
+  | some node =>
+    if key < node.key
+    then
+      let (added, o) ← bst.insert_at node.left key
+      ok (added, some (bst.Node.mk node.key o node.right))
+    else
+      if key > node.key
+      then
+        let (added, o) ← bst.insert_at node.right key
+        ok (added, some (bst.Node.mk node.key node.left o))
+      else ok (false, cur)
+partial_fixpoint
+
+/-- [playground::bst::{playground::bst::Bst}::insert]:
+    Source: 'src/bst.rs', lines 104:4-113:5
+    Visibility: public -/
+def bst.Bst.insert
+  (self : bst.Bst) (key : Std.U32) : Result (Bool × bst.Bst) := do
+  let (b, o) ← bst.insert_at self.root key
+  ok (b, { root := o })
+
 /-- [playground::interval_set::_]
     Source: 'src/interval_set.rs', lines 49:0-264:1 -/
 @[global_simps, irreducible] def interval_set._ : Unit := ()
@@ -348,7 +407,7 @@ def interval_set.IntervalSet.Insts.CoreDefaultDefault {T : Type _}
 }
 
 /-- [playground::isqrt]: loop body 0:
-    Source: 'src/lib.rs', lines 21:4-28:5
+    Source: 'src/lib.rs', lines 22:4-29:5
     Visibility: public -/
 @[rust_loop_body]
 def isqrt_loop.body
@@ -368,7 +427,7 @@ def isqrt_loop.body
   else ok (done lo)
 
 /-- [playground::isqrt]: loop 0:
-    Source: 'src/lib.rs', lines 21:4-28:5
+    Source: 'src/lib.rs', lines 22:4-29:5
     Visibility: public -/
 @[rust_loop]
 def isqrt_loop
@@ -378,14 +437,14 @@ def isqrt_loop
     (lo, hi)
 
 /-- [playground::isqrt]:
-    Source: 'src/lib.rs', lines 18:0-30:1
+    Source: 'src/lib.rs', lines 19:0-31:1
     Visibility: public -/
 @[reducible]
 def isqrt (n : Std.U32) : Result Std.U32 := do
   isqrt_loop n 0#u32 n
 
 /-- [playground::lower_bound]: loop body 0:
-    Source: 'src/lib.rs', lines 1:0-54:1
+    Source: 'src/lib.rs', lines 1:0-55:1
     Visibility: public -/
 @[rust_loop_body]
 def lower_bound_loop.body
@@ -420,7 +479,7 @@ def lower_bound_loop.body
   else ok (done lo)
 
 /-- [playground::lower_bound]: loop 0:
-    Source: 'src/lib.rs', lines 1:0-54:1
+    Source: 'src/lib.rs', lines 1:0-55:1
     Visibility: public -/
 @[rust_loop]
 def lower_bound_loop
@@ -432,14 +491,14 @@ def lower_bound_loop
     (lo, hi)
 
 /-- [playground::lower_bound]:
-    Source: 'src/lib.rs', lines 36:0-54:1
+    Source: 'src/lib.rs', lines 37:0-55:1
     Visibility: public -/
 def lower_bound (a : Slice Std.U32) (x : Std.U32) : Result Std.Usize := do
   let hi := Slice.len a
   lower_bound_loop a x 0#usize hi
 
 /-- [playground::insert_sorted]: loop body 0:
-    Source: 'src/lib.rs', lines 66:4-69:5
+    Source: 'src/lib.rs', lines 67:4-70:5
     Visibility: public -/
 @[rust_loop_body]
 def insert_sorted_loop.body
@@ -460,7 +519,7 @@ def insert_sorted_loop.body
   else ok (done v)
 
 /-- [playground::insert_sorted]: loop 0:
-    Source: 'src/lib.rs', lines 66:4-69:5
+    Source: 'src/lib.rs', lines 67:4-70:5
     Visibility: public -/
 @[rust_loop]
 def insert_sorted_loop
@@ -472,7 +531,7 @@ def insert_sorted_loop
     (v, i)
 
 /-- [playground::insert_sorted]:
-    Source: 'src/lib.rs', lines 62:0-71:1
+    Source: 'src/lib.rs', lines 63:0-72:1
     Visibility: public -/
 def insert_sorted
   (v : alloc.vec.Vec Std.U32) (x : Std.U32) :

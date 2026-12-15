@@ -3,3 +3,4 @@ import PlaygroundBuggy.Spec
 import PlaygroundBuggy.IntervalSet
 import PlaygroundBuggy.Barrett
 import PlaygroundBuggy.Montgomery
+import PlaygroundBuggy.Bst

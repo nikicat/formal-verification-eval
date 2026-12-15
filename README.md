@@ -384,6 +384,33 @@ already gives all 32 bits, but for `q = 3` it gives 24, and `reduce(1)`
 returns 0 instead of 1. Both proof attempts fail at that step
 (`lean/PlaygroundBuggy/Montgomery.lean`, `verus/demo_montgomery.rs`).
 
+## Ownership: a binary search tree
+
+`src/bst.rs` is a binary search tree of `u32` keys. `contains` walks down
+with a `&` cursor loop; `insert` recurses down through
+`&mut Option<Box<Node>>` children. Lean (`lean/Playground/Bst.lean`) and
+Verus (in the file) prove that the tree stays a BST, that `insert` adds
+exactly the new key and reports whether it was new, and that `contains` is
+membership.
+
+The two tools model `&mut` differently. Aeneas removes it: the extracted
+`insert_at` takes the subtree and returns the new one, and the caller puts
+it back, so the Lean proof is a plain induction on the tree. Verus keeps
+it, and the contract talks about `*old(cur)` and `*final(cur)`, the value
+before the call and the one the caller sees once the borrow ends.
+
+The idiomatic `insert` is a loop that moves a `&mut` cursor down the tree
+and returns early when the key is already there. Aeneas translated that
+loop as is, into a recursive function. Verus proved the loop body but not
+the early `return`, so the shipped code recurses instead; see
+[EVALUATION.md](EVALUATION.md).
+
+The demo version (`demo/src/bst.rs`) has no case for a key that is already
+there: a duplicate goes right, so the tree holds it twice and `insert`
+reports it as new. Its test inserts distinct keys only. Both proof attempts
+fail at "the key is above this node's key" in the right branch
+(`lean/PlaygroundBuggy/Bst.lean`, `verus/demo_bst.rs`).
+
 ## Layout
 
 ```
@@ -416,6 +443,10 @@ src/montgomery/proofs.rs         …and the lemmas that prove them (compiled by 
 demo/src/montgomery.rs           its buggy version
 lean/Playground/Montgomery.lean  its Lean proof
 verus/demo_montgomery.rs         the buggy version under the same contracts and lemmas
+src/bst.rs                       a binary search tree, with its Verus proof
+demo/src/bst.rs                  its buggy version
+lean/Playground/Bst.lean         its Lean proof
+verus/demo_bst.rs                the buggy version under the same proof
 go/intervalset/intervalset.go    the Go version: Gobra could not verify it
 verus/verus-version              the Verus release used locally and in CI
 go/sorted/sorted.go              the same functions in Go, with Gobra specs and lemmas
@@ -507,7 +538,7 @@ runs its container image, pinned by digest, and Go for the tests.
     Lean, fetches Mathlib's build cache, and runs `lake build`, which checks
     the proofs;
   - `make verify` (no `sorry`, standard axioms only) and `make demo-check`
-    (the buggy crate still fails with its seven errors).
+    (the buggy crate still fails with its eight errors).
 
 To bump Aeneas, pick a commit that has a
 [nightly release](https://github.com/AeneasVerif/aeneas/releases), set it in

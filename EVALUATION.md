@@ -164,6 +164,52 @@ inverse, divisibility by a power of two, and wrapping multiplication.
   Barrett did not show this, because its proof is about inequalities, not
   congruences.
 
+## Ownership: a binary search tree
+
+`src/bst.rs` is a binary search tree of `u32` keys in
+`Option<Box<Node>>`. Spec: the tree stays a BST, `insert` adds exactly the
+new key and returns whether it was new, and `contains` is membership. The
+point is ownership: `insert` writes through a `&mut` into the middle of the
+tree.
+
+| | Aeneas + Lean | Verus |
+|---|---|---|
+| Result | proved | proved, after rewriting the `insert` loop as recursion |
+| Proof and specs (no comments or blanks; the Rust is ~60) | ~115 lines | ~60 lines |
+| Iterations | ~9 builds, mostly tactic syntax | ~12 runs on the loop (a dead end), then the recursion passed on the first run |
+| Check time | ~1 s | ~1 s |
+| Planted bug (no case for a key already there: a duplicate goes right) | found: `scalar_tac` fails on `k < key` | found: the assertion `k < key` fails |
+
+- **Aeneas took the idiomatic code as is.** The `insert` everyone writes
+  is a loop: `while let Some(node) = cur { cur = &mut node.left … }`, with
+  an early `return false` on a duplicate and `*cur = Some(…)` at the end.
+  Aeneas translated it, with no rewrite, into a recursive Lean function
+  that returns the rebuilt subtree: the `&mut` becomes a value passed down
+  and a value passed back. The proofs are then plain inductions on the
+  tree, with no notion of borrows left.
+- **Verus could not prove that loop.** Verus reasons about a `&mut` with
+  prophecies: `final(cur)` is the value `*cur` will have when the borrow
+  ends. In the loop, `cur` borrows from `self`, so no loop invariant can
+  name `final(self)` (rustc's borrow checker rejects the spec), nor `*cur`
+  once `node` borrows from it. Ghost copies taken before the loop and
+  updated in the body get around both, and the body verifies. But at the
+  early `return`, inside the loop, Verus loses the link between the copy of
+  `final(self)` and `final(self)` itself, and the postcondition fails,
+  although every fact about the copy is proved. A `break` with a flag
+  instead of the `return` runs into the borrow checker again. The same
+  happens in a minimal linked-list loop, so it is a limit of Verus, not of
+  this proof. The recursive version, with `old(cur)` and `final(cur)` in
+  its contract, passed on the first run.
+- **Text and effort.** Verus needed about half of Lean's proof text: Z3
+  unfolds the recursive spec functions and does the set reasoning, where
+  Lean spells out each branch (`Set` extensionality, `omega` on the order
+  facts). Lean's proof could likely be shorter with more automation.
+- **Where each one stands.** The Aeneas approach is strongest when the
+  code is what Rust programmers write: the translation is a functional
+  program, so how the borrows are arranged does not matter for the proof.
+  Verus's prophecies are the more direct model of `&mut`, and they work
+  well across calls. Inside loops they currently need the code reshaped.
+
 ## Findings
 
 **1. The approach works.**
@@ -206,6 +252,9 @@ needed a workaround for almost every function, and could not verify
 - **Aeneas:** you trust the Rust → Lean translation and Aeneas's models of
   `std`. One of those models is stricter than Rust: its `Vec::insert` fails
   at `index == len`.
+- **Verus:** a `&mut` cursor moved down a structure inside a loop, with an
+  early exit, could not be verified; recursion could (see the binary
+  search tree).
 - **SMT tools (Verus, Gobra):** a proof can time out or turn flaky after an
   unrelated change or a solver update, and the trusted base is larger.
 - **Gobra:** permissions are easy to get wrong silently. Passing *all* of
@@ -246,7 +295,8 @@ longer says what was meant; that takes review.
 ## Caveats
 
 - **Small sample:** three small functions, one concurrent type, one
-  type with invariants and two arithmetic routines, all proofs written by one author. The ratios are
+  type with invariants, two arithmetic routines and a binary search tree,
+  all proofs written by one author. The ratios are
   indicative, not benchmarks.
 - **Lean effort:** the Lean proofs could likely be shorter with more of
   Aeneas's automation.
