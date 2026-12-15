@@ -428,6 +428,19 @@ Aeneas cannot translate all of `as_written.rs`, so `idioms/charon.args`
 tells Charon which items to extract. The table is in
 [EVALUATION.md](EVALUATION.md).
 
+## Concurrency without a lock
+
+`spsc/` is a lock-free single-producer, single-consumer ring buffer on
+atomics, with two planted bugs (`spsc::planted`): a protocol bug (the
+producer publishes a slot before writing it) and a memory-ordering bug
+(`Relaxed` instead of `Release`). `make loom` checks the queue under every
+interleaving with [loom](https://github.com/tokio-rs/loom);
+`verus/spsc.rs` is the queue transcribed into Verus and proved (part of
+`make verus`); `make spsc-demo` runs loom, a stress test and Verus on the
+planted bugs. Only loom finds both: Verus's atomics have no memory
+orderings, and the stress test runs on x86, which keeps stores in order.
+Aeneas cannot translate the queue. See [EVALUATION.md](EVALUATION.md).
+
 ## Property-based testing
 
 `pbt/properties.rs` has the specs of `src/` as proptest properties, each
@@ -488,6 +501,11 @@ pbt/properties.rs                the specs as proptest properties, with two gene
 tests/pbt.rs                     runs them against the fixed crate
 demo/examples/pbt.rs             runs them against the planted bugs, and reports
 lean/PlaygroundBuggy/Plausible.lean  the same checks with Plausible, on the extracted buggy Lean
+spsc/src/lib.rs                  a lock-free SPSC ring buffer, and its planted bugs
+spsc/tests/loom.rs               every interleaving of it, with loom
+spsc/examples/stress.rs          a stress test of it and of its planted bugs
+verus/spsc.rs                    the ring buffer transcribed into Verus, and proved
+verus/demo_spsc.rs               its protocol bug, rejected by Verus
 go/intervalset/intervalset.go    the Go version: Gobra could not verify it
 verus/verus-version              the Verus release used locally and in CI
 go/sorted/sorted.go              the same functions in Go, with Gobra specs and lemmas

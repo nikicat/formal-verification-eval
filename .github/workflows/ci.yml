@@ -20,6 +20,12 @@ jobs:
         working-directory: demo
       - run: cargo test --locked
         working-directory: idioms
+      - run: cargo test --locked
+        working-directory: spsc
+      - name: The SPSC queue under every interleaving (loom)
+        run: make loom
+      - name: loom still reports both planted SPSC bugs
+        run: make loom-demo-check
       - name: No verifier escape hatches in verified code
         run: make check-trusted
 

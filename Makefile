@@ -20,18 +20,25 @@
 #   make plausible-demo  Plausible on the extracted buggy Lean: expected to fail
 #   make go-pbt-demo     rapid and Go's fuzzer against go/demo's planted bugs
 #
+# A lock-free ring buffer, spsc/ (see README, "Concurrency without a lock"):
+#   make loom        every interleaving of spsc/, under loom's memory model
+#   make spsc-demo   the planted bugs, against loom, a stress test and Verus
+#   (make test runs its tests; make verus proves its transcription, verus/spsc.rs)
+
 # For CI:
 #   make check-fresh       the checked-in generated Lean matches the Rust code
 #   make demo-check        the demo still fails, with exactly one error per known bug
 #   make verus-demo-check  the same, for Verus
 #   make gobra-demo-check  the same, for Gobra
+#   make loom-demo-check   loom still reports both planted bugs of spsc/
 #   make check-trusted     no verifier escape hatches (trusted, assume, sorry…) in verified code
 
 export PATH := $(HOME)/.elan/bin:$(PATH)
 LAKE := cd lean && lake
 
 .PHONY: all test extract verify demo check-fresh demo-check verus verus-demo verus-demo-check \
-  gobra gobra-demo gobra-demo-check check-trusted pbt-demo plausible-demo go-pbt-demo
+  gobra gobra-demo gobra-demo-check check-trusted pbt-demo plausible-demo go-pbt-demo \
+  loom loom-demo-check spsc-demo
 
 all: test extract verify
 
@@ -41,6 +48,7 @@ check-trusted:
 test:
 	cargo test
 	cd demo && cargo test
+	cd spsc && cargo test
 
 extract:
 	scripts/extract.sh
@@ -86,6 +94,7 @@ verus:
 	$(VERUS) $(VERUS_FLAGS) src/lib.rs
 	$(VERUS) $(VERUS_FLAGS) verus/lib.rs
 	$(VERUS) $(VERUS_FLAGS) idioms/src/lib.rs
+	$(VERUS) $(VERUS_FLAGS) verus/spsc.rs
 
 # Expected to fail: one error per bug (the eight above, plus a race).
 verus-demo:
@@ -95,6 +104,32 @@ VERUS_DEMO_BUGS := 9
 verus-demo-check:
 	@n=$$($(VERUS) $(VERUS_FLAGS) verus/demo.rs 2>&1 | grep -c -E '$(VERUS_ERRORS)'); \
 	  echo "verus demo: $$n errors (expected $(VERUS_DEMO_BUGS))"; test "$$n" -eq $(VERUS_DEMO_BUGS)
+	@n=$$($(VERUS) $(VERUS_FLAGS) verus/demo_spsc.rs 2>&1 | grep -c '^error\[E0382\]'); \
+	  echo "verus spsc demo: $$n errors (expected 1)"; test "$$n" -eq 1
+
+# loom builds with --cfg loom, in its own target directory so that it does
+# not rebuild the normal one.
+LOOM := cd spsc && RUSTFLAGS="--cfg loom" CARGO_TARGET_DIR=../target/loom cargo test -q --release --test loom
+
+loom:
+	$(LOOM)
+
+# The planted bugs, each in its own run: a failure in loom aborts the test
+# process.
+LOOM_PLANTED := planted_early_tail planted_relaxed_tail
+
+# Expected to fail: loom reports each planted bug, the stress test only the
+# early tail, and Verus rejects the early tail (the other cannot be written).
+spsc-demo:
+	-for t in $(LOOM_PLANTED); do echo "loom, $$t:"; \
+	  ($(LOOM) -- --ignored --exact $$t 2>&1 | grep -m1 'Causality violation'); done
+	cd spsc && cargo run -q --release --example stress
+	-$(VERUS) $(VERUS_FLAGS) verus/demo_spsc.rs 2>&1 | grep -A6 '^error\[E0382\]'
+
+loom-demo-check:
+	@n=0; for t in $(LOOM_PLANTED); do \
+	  ($(LOOM) -- --ignored --exact $$t 2>&1 | grep -q 'Causality violation') && n=$$((n + 1)); done; \
+	  echo "loom: $$n planted bugs reported (expected 2)"; test "$$n" -eq 2
 
 # Gobra runs from its container image (it ships no binaries), pinned by
 # digest: v26.09. CONTAINER can be docker or podman.

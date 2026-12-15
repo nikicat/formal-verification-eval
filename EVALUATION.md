@@ -31,7 +31,7 @@ as of December 2026.
 | CI time | ~2.5 min (proofs ~3 s with Mathlib cached) | ~20 s (~1 s locally) | ~70 s; ~3 min with the spec checks |
 | The 4 original bugs | found, as unprovable Lean goals | found, at the Rust line | found, at the Go line |
 | PR #1 (passed every test) | found | found | found (by the spec tests) |
-| Concurrency | not supported | lock invariant (`RwLock`); the race is rejected | lock invariant (`sync.Mutex`); the race is rejected |
+| Concurrency | not supported | lock invariant (`RwLock`); the race is rejected. Lock-free: proved, in a transcription; memory orderings out of reach | lock invariant (`sync.Mutex`); the race is rejected |
 | Trusted | Lean kernel, plus the Rust → Lean translation and Aeneas's models of `std` | Verus, Z3, `vstd`'s specs of `std` | Gobra, Viper, Z3 / Boogie, Gobra's stubs of `std` |
 | Problems with the tool | setup (OCaml, nightly Rust, matching versions), solved by the prebuilt releases | one breaking syntax change (`final(v)` for `&mut` results) | 8+: crashes, a solver regression, a flaky proof, a docs mismatch |
 
@@ -321,6 +321,73 @@ was proved instead.
 - **Totals.** Lean: ~375 lines of proof for ten functions (four as written,
   six rewrites), ~2 s. Verus: ~170 lines of specs and proofs for twelve
   functions (nine as written, three rewrites), ~4 s.
+
+## Concurrency without a lock: an SPSC ring buffer
+
+`spsc/` is a single-producer, single-consumer ring buffer on atomics: the
+producer publishes `tail` with a `Release` store after writing a slot,
+the consumer reads it with an `Acquire` load before reading the slot, and
+the same the other way for `head`. Two variants have a planted bug:
+- **`EarlyTail`**: the producer stores `tail` before writing the slot, so
+  the consumer can read it before the value is there. A protocol bug:
+  sequential tests cannot see it, since `push` returns before the next
+  `pop`.
+- **`RelaxedTail`**: the producer stores `tail` with `Relaxed`, so the
+  consumer can see the new `tail` before the value. A memory-ordering bug.
+
+| | Aeneas + Lean | Verus | loom | Stress test (x86-64) | Sequential tests |
+|---|---|---|---|---|---|
+| What is checked | `spsc/` | a transcription, `verus/spsc.rs` | `spsc/`, every interleaving of 3 values through a queue of capacity 1 | `spsc/`, 20 runs of 10⁶ values | `spsc/` |
+| Fixed queue | not translated: `push` and `pop` write through raw pointers (`UnsafeCell`), which Aeneas cannot dereference | proved: the two sides never hold the same slot, only full slots are read, only empty ones written (~4 s) | passes (~0.5 s) | passes | pass |
+| `EarlyTail` | — | rejected: the slot's permission has already been handed over (a type error, before any SMT) | found: "causality violation" (a concurrent read and write of the slot) | found in 16–20 of 20 runs | pass |
+| `RelaxedTail` | — | **cannot be written**: vstd's atomics have no orderings | found: the same report | **never**: x86 keeps stores in order | pass |
+
+- **Verus proves a transcription, not the code that ships.** It has no
+  model of `std`'s atomics with orderings or of `UnsafeCell`. The proof is
+  about vstd's `PCell`s and `AtomicUsize`, which carry ghost tokens, and
+  `verus/spsc.rs` mirrors `spsc/src/lib.rs` line by line, by hand. The one
+  annotated source of `IntervalSet` is out of reach here.
+- **Verus's atomics are sequentially consistent.** A wrong ordering is not
+  a failed proof but something the proof cannot state. Only loom checks
+  the shipped code under a weak memory model (C++11's, as loom models
+  it), and only loom found `RelaxedTail`.
+- **loom is exhaustive, but only for the scenario it is given.** It tries
+  every interleaving and every allowed weak-memory outcome of 3 values
+  through 2 slots: enough to wrap around and to wait on a full queue. It
+  proves nothing about longer runs or larger queues. Verus's proof holds
+  for any capacity and any number of operations, about what it models.
+- **The stress test depends on the hardware.** It found `EarlyTail` in
+  most runs, since the consumer really does overtake the producer. It
+  can never find `RelaxedTail` on x86-64, which keeps stores in order;
+  on ARM it might.
+- **Verus rejected the protocol bug by ownership, not by search.** The
+  slot's permission is a linear ghost token; handing the slot over gives
+  the token away, and writing the slot afterwards is a use of a moved
+  value.
+- **A proof can also reject correct code.** The first planted bug was the
+  mirror image: the consumer stores `head` before reading the slot. loom
+  passed it, and rightly: the slot being read is the one the queue always
+  keeps empty, so the producer cannot reach it. Verus rejects it all the
+  same, because the protocol it is proved against returns the slot only
+  after the read. A proof is as strict as its protocol, and that protocol
+  is stricter than needed.
+- **The hard part was reused, not written.** The protocol, its invariants
+  and their proofs (~400 lines) are Verus's own SPSC example, unchanged;
+  the executable part (~200 lines) passed after one fix, a bound missing
+  from a loop invariant. Writing such a protocol from scratch is the
+  expensive part of a Verus proof of concurrent code, and is not measured
+  here. What is proved is safety only: that values come out in order, and
+  none is lost, is checked by loom and the stress test, not proved.
+- **Aeneas's model is single-threaded.** Charon reads the crate. Aeneas
+  translates the atomic loads and stores as calls to functions of its
+  model of `std`, left for the user to define, and rejects the slot
+  accesses through raw pointers. (It also rejects `Producer` and
+  `Consumer`, for the `fn` type in their `PhantomData` marker; that one
+  could be worked around.) A Lean model has no other thread to
+  interleave with, so even with everything translated, a proof could
+  only be about one thread.
+- **Gobra was not tried.** In Go, `sync/atomic` is sequentially
+  consistent, so `RelaxedTail` has no Go counterpart.
 
 ## Property-based testing
 
