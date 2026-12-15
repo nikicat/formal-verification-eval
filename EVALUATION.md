@@ -174,7 +174,7 @@ tree.
 
 | | Aeneas + Lean | Verus |
 |---|---|---|
-| Result | proved | proved, after rewriting the `insert` loop as recursion |
+| Result | proved | proved, after rewriting the `insert` loop (as recursion, or as a loop that stops at the key) |
 | Proof and specs (no comments or blanks; the Rust is ~60) | ~115 lines | ~60 lines |
 | Iterations | ~9 builds, mostly tactic syntax | ~12 runs on the loop (a dead end), then the recursion passed on the first run |
 | Check time | ~1 s | ~1 s |
@@ -195,11 +195,19 @@ tree.
   updated in the body get around both, and the body verifies. But at the
   early `return`, inside the loop, Verus loses the link between the copy of
   `final(self)` and `final(self)` itself, and the postcondition fails,
-  although every fact about the copy is proved. A `break` with a flag
-  instead of the `return` runs into the borrow checker again. The same
-  happens in a minimal linked-list loop, so it is a limit of Verus, not of
-  this proof. The recursive version, with `old(cur)` and `final(cur)` in
-  its contract, passed on the first run.
+  although every fact about the copy is proved. This is a Verus bug, not
+  a design limit: an early `return` inside a loop loses the link between a
+  reborrow's final value and the parameter it was reborrowed from, even in
+  a four-line function with no tree
+  ([verus#3731](https://github.com/verus-lang/verus/issues/3731)). Leaving
+  the loop by `break` and returning after it does verify. A plain `break`
+  with a flag is rejected by rustc's borrow checker (`node` still borrows
+  `cur` on that path), but a loop that stops *at* the key, by testing it
+  through a shared borrow before taking `&mut node.left`, and checks
+  `cur.is_some()` after the loop, verifies with the same invariants
+  (~95 lines for `insert`, against ~45 for the recursion). The recursive
+  version, with `old(cur)` and `final(cur)` in its contract, passed on the
+  first run, and is what the file keeps.
 - **Text and effort.** Verus needed about half of Lean's proof text: Z3
   unfolds the recursive spec functions and does the set reasoning, where
   Lean spells out each branch (`Set` extensionality, `omega` on the order
@@ -208,7 +216,62 @@ tree.
   code is what Rust programmers write: the translation is a functional
   program, so how the borrows are arranged does not matter for the proof.
   Verus's prophecies are the more direct model of `&mut`, and they work
-  well across calls. Inside loops they currently need the code reshaped.
+  well across calls. Inside loops they currently need the code reshaped
+  around an early-return bug.
+
+## Idiomatic Rust: what each tool accepts
+
+`idioms/` has twelve small functions written the way Rust is usually
+written, each with a spec. Verus checks them where they are
+(`idioms/src/as_written.rs`); Lean proves what Aeneas extracts
+(`lean/Idioms/Spec.lean`). Where a tool could not verify the code as
+written, the loop version it needed is in `idioms/src/rewritten.rs`, and
+was proved instead.
+
+| Idiom | Aeneas + Lean | Verus |
+|---|---|---|
+| `a.iter().map(\|&x\| x as u64).sum()` | rewrite: no model of `Map` or `Sum` | as written: `ensures` on the closure, ~25 lines of proof |
+| `for &x in a { … }` | as written | as written: a loop invariant |
+| `for i in 0..n { … }` | as written | as written: a loop invariant |
+| `.filter(…).count()` | rewrite: no model of `Filter` or `count` | rewrite: accepted, but vstd's `count` does not say it runs the predicate on every element, so the exact count cannot be proved ([verus#3730](https://github.com/verus-lang/verus/issues/3730)) |
+| `.position(…)` | rewrite: no model | as written: `ensures` on the closure |
+| `.copied().max()` | rewrite: Aeneas crashes on `copied` ([aeneas#1435](https://github.com/AeneasVerif/aeneas/issues/1435), [#1164](https://github.com/AeneasVerif/aeneas/issues/1164)) | rewrite: rejected, no spec for `copied` and `max` |
+| `.map(…).collect::<Vec<_>>()` | rewrite: no model of `Map` | as written: `ensures` on the closure |
+| `a.checked_add(b)?.checked_mul(2)` | rewrite to `match`: no model of `?` on `Option` | as written, nothing to add |
+| `x.map(…).unwrap_or(0)` | as written | as written: `ensures` on the closure |
+| `v.retain(…)` | rewrite: no model | rewrite: rejected, no spec |
+| `v.sort_by_key(…)` | not done: needs a hand-written sort and a permutation proof | as written: ~10 lines of proof |
+| a trait and a generic `fn bigger<T: Area>` | as written | as written |
+| **As written** | **4 of 12** | **9 of 12** |
+
+- **Verus accepts much more idiomatic Rust.** vstd specifies most iterator
+  adapters (`map`, `filter`, `position`, `sum`, `collect`), `Option`'s
+  combinators, `?`, and `sort_by_key`. What it needs in return is
+  annotations: an `ensures` on each closure, and sometimes a name for an
+  intermediate iterator so that a proof can refer to it. The specs are
+  "prophetic": a mapped item is only known to be `f(x)` once it has been
+  produced. So `sum` needs a proof that every prefix fits in a `u64`
+  (~25 lines), but `position` and `collect` needed nothing more.
+- **Aeneas translates `for` loops, `Option::map`, traits and generics,
+  and little of `Iterator` beyond `next`.** Eleven of the twelve went
+  through Charon and Aeneas, but seven call `std` functions Aeneas has no
+  model for. Those come out as axioms to write by hand (and trust), so six
+  were rewritten as loops instead and `sort_by_key` was left out.
+  `.copied().max()` crashed Aeneas, and so does the whole crate (at the
+  `Iterator` trait): a method bound like `where Self: Iterator<Item = &'a T>`,
+  as on `copied` and `cloned`, fails a check in Aeneas (aeneas#1164), so `idioms/charon.args` makes Charon start from only
+  the items Lean proves.
+- **A rewrite costs little code and a lot of proof.** Each rewrite is
+  three to six lines of plain Rust. Its Lean proof is a loop invariant
+  over the slice iterator, 30–55 lines per loop. The three Verus rewrites
+  needed 10–25 lines of invariant and hints each.
+- **Neither tool has everything.** vstd specifies `sort_by_key` and
+  `collect` but not `Vec::retain` or `Iterator::max`; Aeneas has neither.
+  vstd's spec of `count` is too weak for the obvious use. Both libraries
+  grow with each release, so the tally will change.
+- **Totals.** Lean: ~375 lines of proof for ten functions (four as written,
+  six rewrites), ~2 s. Verus: ~170 lines of specs and proofs for twelve
+  functions (nine as written, three rewrites), ~4 s.
 
 ## Findings
 
@@ -252,9 +315,12 @@ needed a workaround for almost every function, and could not verify
 - **Aeneas:** you trust the Rust → Lean translation and Aeneas's models of
   `std`. One of those models is stricter than Rust: its `Vec::insert` fails
   at `index == len`.
-- **Verus:** a `&mut` cursor moved down a structure inside a loop, with an
-  early exit, could not be verified; recursion could (see the binary
-  search tree).
+- **Verus:** a `&mut` cursor moved down a structure inside a loop could
+  not be verified with an early `return` from the loop
+  ([verus#3731](https://github.com/verus-lang/verus/issues/3731)); a loop
+  that exits by `break`, or recursion, could (see the binary search tree).
+- **Aeneas:** most of `Iterator` beyond `next` has no model, so iterator
+  chains have to become loops (see idiomatic Rust).
 - **SMT tools (Verus, Gobra):** a proof can time out or turn flaky after an
   unrelated change or a solver update, and the trusted base is larger.
 - **Gobra:** permissions are easy to get wrong silently. Passing *all* of
@@ -295,7 +361,7 @@ longer says what was meant; that takes review.
 ## Caveats
 
 - **Small sample:** three small functions, one concurrent type, one
-  type with invariants, two arithmetic routines and a binary search tree,
+  type with invariants, two arithmetic routines, a binary search tree and twelve idioms,
   all proofs written by one author. The ratios are
   indicative, not benchmarks.
 - **Lean effort:** the Lean proofs could likely be shorter with more of

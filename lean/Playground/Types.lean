@@ -28,7 +28,7 @@ structure barrett.Barrett where
   m : Std.U64
 
 /-- [playground::bst::Node]
-    Source: 'src/bst.rs', lines 22:0-26:1
+    Source: 'src/bst.rs', lines 23:0-27:1
     Visibility: public -/
 inductive bst.Node where
 | mk : Std.U32 → Option bst.Node → Option bst.Node → bst.Node
@@ -54,7 +54,7 @@ theorem bst.Node.right._simpLemma_ (key : Std.U32) (left : Option bst.Node)
   by rfl
 
 /-- [playground::bst::Bst]
-    Source: 'src/bst.rs', lines 53:0-55:1
+    Source: 'src/bst.rs', lines 54:0-56:1
     Visibility: public -/
 structure bst.Bst where
   root : Option bst.Node

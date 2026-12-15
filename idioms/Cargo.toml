@@ -1,0 +1,12 @@
+[package]
+name = "idioms"
+version = "0.1.0"
+edition = "2024"
+description = "Small functions written the way Rust is usually written, to see what Aeneas and Verus accept as is."
+
+[dependencies]
+# The `verus!` macro; in a normal build it erases the specs and proofs.
+vstd = "=0.0.0-2026-12-13-1030"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(verus_keep_ghost)', 'cfg(verus_verify_core)'] }

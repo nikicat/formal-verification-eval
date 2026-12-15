@@ -402,14 +402,28 @@ before the call and the one the caller sees once the borrow ends.
 The idiomatic `insert` is a loop that moves a `&mut` cursor down the tree
 and returns early when the key is already there. Aeneas translated that
 loop as is, into a recursive function. Verus proved the loop body but not
-the early `return`, so the shipped code recurses instead; see
-[EVALUATION.md](EVALUATION.md).
+the early `return`, because of a Verus bug
+([verus#3731](https://github.com/verus-lang/verus/issues/3731)); a loop
+reshaped to exit by `break` verifies, at about twice the proof text. The
+shipped code recurses; see [EVALUATION.md](EVALUATION.md).
 
 The demo version (`demo/src/bst.rs`) has no case for a key that is already
 there: a duplicate goes right, so the tree holds it twice and `insert`
 reports it as new. Its test inserts distinct keys only. Both proof attempts
 fail at "the key is above this node's key" in the right branch
 (`lean/PlaygroundBuggy/Bst.lean`, `verus/demo_bst.rs`).
+
+## Idiomatic Rust
+
+`idioms/` is a separate crate of twelve small functions written the way
+Rust is usually written: iterator chains, closures, `for` loops, `Option`
+combinators, `?`, `sort_by_key`, a trait. `idioms/src/as_written.rs` has
+them as written, `idioms/src/rewritten.rs` the loop versions a tool needed
+instead. Verus verifies nine as written and the other three rewritten;
+Lean proves four as written and six rewritten (`lean/Idioms/Spec.lean`).
+Aeneas cannot translate all of `as_written.rs`, so `idioms/charon.args`
+tells Charon which items to extract. The table is in
+[EVALUATION.md](EVALUATION.md).
 
 ## Layout
 
@@ -447,6 +461,10 @@ src/bst.rs                       a binary search tree, with its Verus proof
 demo/src/bst.rs                  its buggy version
 lean/Playground/Bst.lean         its Lean proof
 verus/demo_bst.rs                the buggy version under the same proof
+idioms/src/as_written.rs         twelve idiomatic functions, with Verus proofs for nine
+idioms/src/rewritten.rs          the loop versions a tool needed instead
+idioms/charon.args               the items Charon extracts for Lean
+lean/Idioms/Spec.lean            the Lean proofs of what Aeneas extracts
 go/intervalset/intervalset.go    the Go version: Gobra could not verify it
 verus/verus-version              the Verus release used locally and in CI
 go/sorted/sorted.go              the same functions in Go, with Gobra specs and lemmas

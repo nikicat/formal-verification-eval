@@ -40,9 +40,10 @@ test:
 extract:
 	scripts/extract.sh
 	scripts/extract.sh demo
+	scripts/extract.sh idioms
 
 verify:
-	$(LAKE) build Playground
+	$(LAKE) build Playground Idioms
 	@$(LAKE) env lean CheckAxioms.lean | tee /dev/stderr | \
 	  (! grep -q sorryAx) || \
 	  { echo "verify: a proof depends on sorry" >&2; exit 1; }
@@ -70,6 +71,7 @@ VERUS_ERRORS := ^error: (possible arithmetic|invariant not satisfied|postconditi
 verus:
 	$(VERUS) $(VERUS_FLAGS) src/lib.rs
 	$(VERUS) $(VERUS_FLAGS) verus/lib.rs
+	$(VERUS) $(VERUS_FLAGS) idioms/src/lib.rs
 
 # Expected to fail: one error per bug (the eight above, plus a race).
 verus-demo:
