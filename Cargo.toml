@@ -12,3 +12,6 @@ vstd = "=0.0.0-2026-12-13-1030"
 [lints.rust]
 # Set by Verus, never by cargo: marks imports needed only by specs and proofs.
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(verus_keep_ghost)', 'cfg(verus_verify_core)'] }
+
+[dev-dependencies]
+proptest = "1.12.0"

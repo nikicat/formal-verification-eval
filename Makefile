@@ -15,6 +15,10 @@
 #   make gobra        Go tests (with -race), then verify go/sorted
 #   make gobra-demo   go/demo, the buggy code and a racy insert: expected to fail
 #
+# Property-based testing (see README, "Property-based testing"):
+#   make pbt-demo        proptest against the planted bugs: which are found
+#   make plausible-demo  Plausible on the extracted buggy Lean: expected to fail
+#
 # For CI:
 #   make check-fresh       the checked-in generated Lean matches the Rust code
 #   make demo-check        the demo still fails, with exactly one error per known bug
@@ -26,7 +30,7 @@ export PATH := $(HOME)/.elan/bin:$(PATH)
 LAKE := cd lean && lake
 
 .PHONY: all test extract verify demo check-fresh demo-check verus verus-demo verus-demo-check \
-  gobra gobra-demo gobra-demo-check check-trusted
+  gobra gobra-demo gobra-demo-check check-trusted pbt-demo plausible-demo
 
 all: test extract verify
 
@@ -53,6 +57,12 @@ demo:
 	-$(LAKE) build PlaygroundBuggy 2>&1 | grep -E -A30 '^error: .*(scalar_tac|order|nlinarith|linear_combination) failed' | grep -E '^error:|^⊢'
 	cd demo && cargo run -q --example counterexamples
 	cd demo && cargo run -q --release --example race
+
+pbt-demo:
+	cd demo && cargo run -q --example pbt 2>/dev/null
+
+plausible-demo:
+	-$(LAKE) build PlaygroundBuggy.Funs && lake env lean PlaygroundBuggy/Plausible.lean
 
 check-fresh: extract
 	@git diff --exit-code -- lean/ || \
