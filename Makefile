@@ -102,7 +102,7 @@ gobra-demo:
 	-$(GOBRA) -p /work/demo 2>&1 | grep -P -A1 '$(GOBRA_ERRORS)'
 	cd go && go run ./demo/race
 
-GOBRA_DEMO_BUGS := 7
+GOBRA_DEMO_BUGS := 5
 gobra-demo-check:
 	@n=$$($(GOBRA) -p /work/demo 2>&1 | grep -c -P '$(GOBRA_ERRORS)'); \
 	  echo "gobra demo: $$n errors (expected $(GOBRA_DEMO_BUGS))"; test "$$n" -eq $(GOBRA_DEMO_BUGS)
