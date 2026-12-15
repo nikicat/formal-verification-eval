@@ -40,15 +40,17 @@ as of December 2026.
 `src/interval_set.rs` keeps a set of values of any `T: Ord + Copy` as
 half-open ranges, with three invariants: every range is non-empty, the ranges are sorted, and they
 neither overlap nor touch. `contains` is a binary search; `insert_range`
-merges the new range with every range it overlaps or touches. The proofs
-show that both keep the invariants, that `contains(x)` is exactly
-membership, that `insert_range(a, b)` adds exactly `[a, b)`, and that
-nothing panics or overflows.
+merges the new range with every range it overlaps or touches;
+`remove_range`, added later to measure the cost of a change (below), cuts
+`[a, b)` out and can split a range in two. The proofs show that all three
+keep the invariants, that `contains(x)` is exactly membership, that
+`insert_range(a, b)` adds exactly `[a, b)` and `remove_range(a, b)` removes
+exactly `[a, b)`, and that nothing panics or overflows.
 
 | | Aeneas + Lean | Verus | Gobra |
 |---|---|---|---|
 | Result | proved | proved | **not verified** |
-| Hand-written lines (no comments or blanks; the Rust is 71) | ~400 of proof | ~105 of contracts and invariants on the code, ~300 of lemmas, ~130 of order laws | — |
+| Hand-written lines, before `remove_range` (no comments or blanks; the Rust is 71) | ~400 of proof (~690 with it) | ~105 of contracts and invariants on the code, ~300 of lemmas (~450 with it), ~130 of order laws | — |
 | Generic over `T` | any `LinearOrder` the `Ord` instance computes; proved for `u32` | any `T` with vstd's `obeys_cmp::<T>()`, which vstd proves for integers | no (`uint32`) |
 | Check time | a few seconds | ~1 s | 6–10 min per function, unfinished |
 | Planted bug (a range touching on the right is not merged; the hand-written test passes) | found: one unprovable goal | found: one failed lemma precondition | — |
@@ -91,6 +93,53 @@ nothing panics or overflows.
   weaker: Gobra could not use "for every `x`, `x` is in the result iff …"
   in a contract. The attempt is in `go/intervalset/` and is not part of
   `make gobra`.
+
+### Changing the code: `remove_range`
+
+How do the proofs hold up when the code changes? `remove_range(a, b)` was
+added to the one annotated source, and both proofs were brought back to
+green. The change was done the way it would be without proofs: the
+existing helper `splice`, which put one merged range in place of
+`s[i..j]`, was generalized to put in a slice of 0, 1 or 2 ranges, and
+`insert_range` now passes it one. `remove_range` reuses the binary search,
+adds a linear scan for the end (`first_starting_from`) and a helper that
+cuts `[a, b)` out of the first and last range met (`trim`).
+
+| | Aeneas + Lean | Verus |
+|---|---|---|
+| Existing proofs that broke | the last copy loop of `splice` (renamed, below) and the spec of `splice`; the list lemmas `getElem!_splice`, `length_splice`, `Valid.splice`, `Mem.splice`; `insert_range.spec` (a few lines) | `spliced`, `lemma_splice` (for `insert_range`), `lemma_spliced_index`, `lemma_splice_valid`, `lemma_splice_mem`; and the buggy copy in `verus/demo_interval_set.rs`, which shares the lemmas, had to take the new `splice` |
+| Repair | ~175 lines rewritten, 2 build rounds | ~130 lines rewritten, 2 runs: one resource-limit timeout, fixed by a case split |
+| New proof for `remove_range` | ~240 lines, ~14 build rounds | ~140 lines of lemmas plus contracts and invariants on 3 functions, 3 runs: a misnamed spec, one missing `use_type_invariant` |
+| Agent time (wall clock) | ~4 min repair, ~9 min new | ~4 min in all |
+| Code changed for the tool | `trim` became its own function (below) | none |
+
+- **A change to a shared helper costs a re-proof of the helper, not of its
+  callers.** Generalizing `splice` broke `insert_range`'s proof in both
+  tools, but only where it used `splice`'s spec: everything about the
+  merge loop stood. In both, the generalized lemmas took the old proof's
+  structure with one more case (the seam between `mid` and what follows).
+- **Aeneas names loops by position.** Adding the copy loop for `mid` in the
+  middle of `splice` made the old second loop `splice_loop2`, and the
+  name `splice_loop1` now meant the new loop. The old Lean theorem for
+  `splice_loop1` then failed against different code, not with a missing
+  name. A diff of `Funs.lean` shows it; nothing else warns.
+- **Verus took the change in stride; Lean needed many more rounds.** The
+  Verus lemmas mirror the Lean ones closely, and Z3 fills in the index
+  arithmetic and the case analysis of what is left of a range. In Lean
+  each such case is written out: which part of a 2-range list an index
+  falls in, how `getElem!` of a list literal unfolds (`simp` rewrites it
+  into a form `order` no longer matches), and `tauto` timing out on the
+  final propositional step.
+- **Lean shaped the code once more.** Computed inline in `remove_range`,
+  the leftover ranges come out of two nested `if`s, and Aeneas's `step*`
+  then splits the rest of the function, the `splice` call included, into
+  four copies. Moved into `trim`, they get a spec of their own, and
+  `remove_range`'s proof is a straight line of `step`s. Verus did not need
+  it, but it reads better.
+- **The time is an agent's, not a person's.** Both proofs were written by
+  the same agent that wrote the code, in one sitting, with the existing
+  `insert_range` proofs as a pattern. A person new to either tool would
+  take far longer; the ratio between the two is the useful number.
 
 ## Nonlinear arithmetic: Barrett reduction
 
