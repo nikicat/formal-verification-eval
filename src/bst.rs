@@ -9,12 +9,9 @@
 //!
 //! The idiomatic `insert` is a loop that moves a `&mut` cursor down the tree
 //! (`cur = &mut node.left`) and returns early when the key is found. Aeneas
-//! translates that loop as is. Verus proves its body but not the
-//! postcondition at the early `return`: at a `return` inside a loop it loses
-//! the link between a reborrow's final value and the parameter it came from
-//! (verus-lang/verus#3731). A loop reshaped to stop at the key and return
-//! after it verifies, at about twice the proof text of the recursion used
-//! here (see EVALUATION.md).
+//! translates that loop as is. Verus proves it too, in `verus/bst_loop.rs`,
+//! but only with loop isolation turned off, and with about half again the
+//! proof text of the recursion used here (see EVALUATION.md).
 
 use vstd::prelude::*;
 

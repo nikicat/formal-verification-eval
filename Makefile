@@ -95,6 +95,7 @@ verus:
 	$(VERUS) $(VERUS_FLAGS) verus/lib.rs
 	$(VERUS) $(VERUS_FLAGS) idioms/src/lib.rs
 	$(VERUS) $(VERUS_FLAGS) verus/spsc.rs
+	$(VERUS) $(VERUS_FLAGS) verus/bst_loop.rs
 
 # Expected to fail: one error per bug (the eight above, plus a race).
 verus-demo:
