@@ -19,6 +19,7 @@ The same functions and specs are also verified with
 [Verus](https://github.com/verus-lang/verus), an SMT-based Rust verifier, for
 comparison: see [Aeneas vs Verus](#aeneas-vs-verus). And in Go, with
 [Gobra](https://github.com/viperproject/gobra): see [Go: Gobra](#go-gobra).
+The verdict on all three is in [EVALUATION.md](EVALUATION.md).
 
 ## The pipeline
 
@@ -308,6 +309,37 @@ mostly case splits. Verus needed only two `nonlinear_arith` hints for
 `isqrt`. Gobra needed its multiplication lemma for `isqrt`, and was slow on
 the spec tests.
 
+## A type with invariants: `IntervalSet`
+
+`src/interval_set.rs` is a set of values of any `T: Ord + Copy`, stored as
+half-open ranges that are non-empty, sorted, and neither overlap nor touch. Lean
+(`lean/Playground/IntervalSet.lean`) and Verus (`verus/interval_set.rs`)
+both prove that `contains(x)` is exactly membership, and that
+`insert_range(a, b)` keeps the three invariants and adds exactly `[a, b)`.
+Gobra could not verify the Go version (`go/intervalset/`, on `uint32`);
+see [EVALUATION.md](EVALUATION.md).
+
+Both proofs are generic, and state what they need from `T`'s `Ord`:
+- **Lean:** any `T` with a `LinearOrder`, under `LawfulOrd ord`: the Rust
+  instance's `<`, `<=`, `>`, `>=` compute that order. `LawfulOrd.u32`
+  proves it for `u32`.
+- **Verus:** `obeys_cmp::<T>()`, vstd's statement that `T`'s comparisons are
+  a total order, which vstd proves for the integer types. It is part of the
+  type invariant, so only `new` requires it. The order laws the proofs use
+  are proved once, in `verus/interval_set/order.rs`.
+
+In Verus, `verus/interval_set.rs` keeps only the code, its contracts and
+loop invariants; each proof step is a one-line call to a lemma in
+`verus/interval_set/proofs.rs`.
+
+The demo version (`demo/src/interval_set.rs`) does not merge a range that
+starts exactly where the inserted one ends. Inserting `[5, 10)` then
+`[0, 5)` leaves two touching ranges, and `contains(5)` then returns
+`false`. Its hand-written test passes. Both proof attempts fail at the same
+fact: when the merge loop stops, the next range must start after `b`
+(Lean: `lean/PlaygroundBuggy/IntervalSet.lean`; Verus:
+`verus/demo_interval_set.rs`, which reuses the lemmas of `proofs.rs`).
+
 ## Layout
 
 ```
@@ -325,6 +357,14 @@ verus/lib.rs                     the same functions and specs, verified with Ver
 verus/concurrent.rs              threads sharing the sorted Vec behind a lock with an invariant
 verus/spec_checks.rs             checks on the Verus specs
 verus/demo.rs                    the original buggy code under the Verus specs, and a racy insert
+src/interval_set.rs              IntervalSet<T>: a set as sorted, disjoint ranges
+demo/src/interval_set.rs         its buggy version
+lean/Playground/IntervalSet.lean its Lean specs and proofs
+verus/interval_set.rs            its Verus code and contracts…
+verus/interval_set/proofs.rs     …and the lemmas that prove them
+verus/interval_set/order.rs      T's order, and the laws of a total order proved for it
+verus/demo_interval_set.rs       the buggy version under the same contracts
+go/intervalset/intervalset.go    the Go version: Gobra could not verify it
 verus/verus-version              the Verus release used locally and in CI
 go/sorted/sorted.go              the same functions in Go, with Gobra specs and lemmas
 go/sorted/concurrent.go          SortedSet: a sorted slice behind a mutex with a lock invariant
@@ -415,7 +455,7 @@ runs its container image, pinned by digest, and Go for the tests.
     Lean, fetches Mathlib's build cache, and runs `lake build`, which checks
     the proofs;
   - `make verify` (no `sorry`, standard axioms only) and `make demo-check`
-    (the buggy crate still fails with its four errors).
+    (the buggy crate still fails with its five errors).
 
 To bump Aeneas, pick a commit that has a
 [nightly release](https://github.com/AeneasVerif/aeneas/releases), set it in

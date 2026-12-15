@@ -1,8 +1,11 @@
 //! The pre-verification code of `demo/src/lib.rs`, under the same specs as
 //! `verus/lib.rs`. EXPECTED TO FAIL: `make verus-demo` shows one error per
-//! bug: the same four that `lean/PlaygroundBuggy/Spec.lean` finds, plus a
-//! race in `insert_shared_racy`, which has no Aeneas counterpart.
+//! bug: the same four that `lean/PlaygroundBuggy/Spec.lean` finds, a race in
+//! `insert_shared_racy`, which has no Aeneas counterpart, and the
+//! `IntervalSet` bug in `demo_interval_set.rs`.
 use vstd::prelude::*;
+
+pub mod demo_interval_set;
 use vstd::rwlock::{RwLock, RwLockPredicate};
 
 verus! {

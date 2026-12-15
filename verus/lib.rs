@@ -9,6 +9,7 @@ use vstd::prelude::*;
 
 pub mod concurrent;
 pub mod spec_checks;
+pub mod interval_set;
 
 verus! {
 

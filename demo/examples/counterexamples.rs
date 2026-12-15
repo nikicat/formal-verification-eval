@@ -1,4 +1,5 @@
 //! Inputs the unit tests never tried, taken from the goals Lean could not prove.
+use playground_buggy::interval_set::IntervalSet;
 use playground_buggy::{isqrt, lower_bound};
 use std::panic::catch_unwind;
 
@@ -8,4 +9,9 @@ fn main() {
     }
     println!("lower_bound([1,3,5], 9) = {:?} (want 3)", lower_bound(&[1, 3, 5], 9));
     println!("lower_bound([], 1) = {:?}", catch_unwind(|| lower_bound(&[], 1)).map_err(|_| "panic"));
+    let mut s = IntervalSet::<u32>::new();
+    s.insert_range(5, 10);
+    s.insert_range(0, 5);
+    let r: Vec<_> = s.ranges().iter().map(|r| (r.lo, r.hi)).collect();
+    println!("insert [5, 10) then [0, 5): ranges {r:?} (want [(0, 10)]), contains(5) = {}", s.contains(5));
 }

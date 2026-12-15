@@ -20,4 +20,17 @@ set_option maxRecDepth 2048
 
 namespace playground_buggy
 
+/-- [playground_buggy::interval_set::Range]
+    Source: 'src/interval_set.rs', lines 27:0-30:1
+    Visibility: public -/
+structure interval_set.Range (T : Type _) where
+  lo : T
+  hi : T
+
+/-- [playground_buggy::interval_set::IntervalSet]
+    Source: 'src/interval_set.rs', lines 32:0-34:1
+    Visibility: public -/
+structure interval_set.IntervalSet (T : Type _) where
+  ranges : alloc.vec.Vec (interval_set.Range T)
+
 end playground_buggy
