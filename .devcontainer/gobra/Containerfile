@@ -1,12 +1,12 @@
 # Gobra for amd64 and arm64: the published image's gobra.jar, which is JVM bytecode, with the Boogie and
 # Z3 that image ships, built for this architecture. The published image, which the Makefile pins, is
-# amd64 only.
+# amd64 only. Each stage names its platform, since podman 5.4 builds every stage for the first one's.
 FROM --platform=linux/amd64 ghcr.io/viperproject/gobra@sha256:5e96431b06c2e6209aa767df9153bb4cf8b2620598598f1d7d3f3a74c09c14f9 AS published
 
 # The published image's Boogie, viperproject/boogie-builder's release bae82d3a7b383161, is that Boogie
 # commit built by .NET Core 3.1's SDK. Its entry assembly is built for x64 alone, so this builds the
 # commit again, as bytecode for any architecture.
-FROM mcr.microsoft.com/dotnet/sdk:3.1@sha256:28ab344bca8209cd67d2b1478192da7b78416a8d71ed364f0c4e004f9d7fb804 AS boogie
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:3.1@sha256:28ab344bca8209cd67d2b1478192da7b78416a8d71ed364f0c4e004f9d7fb804 AS boogie
 ARG BOOGIE=bae82d3a7b383161f1c42312555cc9548ce23733
 # GitVersionTask, which only stamps the version into the assemblies, has no arm64 build
 ENV DOTNET_CLI_TELEMETRY_OPTOUT=1 BOOGIE_NO_GITVERSION=1
@@ -14,7 +14,7 @@ RUN git clone -q https://github.com/boogie-org/boogie.git /src && cd /src && git
  && dotnet build -c Release -nologo -v q Source/Boogie-NetCore.sln \
  && mv Source/BoogieDriver/bin/Release/netcoreapp3.1 /boogie
 
-FROM docker.io/library/debian:trixie-20261218-slim
+FROM --platform=$TARGETPLATFORM docker.io/library/debian:trixie-20261218-slim
 ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl unzip openjdk-21-jre-headless \
