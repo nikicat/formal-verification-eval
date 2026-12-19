@@ -148,7 +148,7 @@ GOBRA_IMAGE := ghcr.io/viperproject/gobra@sha256:5e96431b06c2e6209aa767df9153bb4
 # only at the end.
 GOBRA := $(CONTAINER) run --rm -v $(CURDIR)/go:/work:Z $(GOBRA_IMAGE) \
   --overflow --backend CARBON --noStreamErrors \
-  --projectRoot /work -m github.com/nikicat/rust-lean-playground/go -I /work
+  --projectRoot /work -m github.com/nikicat/formal-verification-eval/go -I /work
 GOBRA_ERRORS := ERROR viper.gobra.Gobra - \t<
 
 gobra:

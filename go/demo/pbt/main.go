@@ -29,10 +29,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nikicat/rust-lean-playground/go/demo"
-	buggy "github.com/nikicat/rust-lean-playground/go/demo/intervalset"
-	"github.com/nikicat/rust-lean-playground/go/intervalset"
-	"github.com/nikicat/rust-lean-playground/go/pbt"
+	"github.com/nikicat/formal-verification-eval/go/demo"
+	buggy "github.com/nikicat/formal-verification-eval/go/demo/intervalset"
+	"github.com/nikicat/formal-verification-eval/go/intervalset"
+	"github.com/nikicat/formal-verification-eval/go/pbt"
 	"pgregory.net/rapid"
 )
 

@@ -1,4 +1,4 @@
-# rust-lean-playground
+# formal-verification-eval
 
 A small, end-to-end example of verifying Rust code in Lean 4 with
 [Aeneas](https://github.com/AeneasVerif/aeneas), and of how a proof attempt

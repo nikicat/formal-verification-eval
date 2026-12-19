@@ -3,7 +3,7 @@
 // could not verify even the fixed one (see EVALUATION.md).
 package intervalset
 
-import "github.com/nikicat/rust-lean-playground/go/intervalset"
+import "github.com/nikicat/formal-verification-eval/go/intervalset"
 
 // InsertRange returns the ranges rs with every value of [a, b) added.
 //

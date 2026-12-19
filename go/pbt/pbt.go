@@ -17,7 +17,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/nikicat/rust-lean-playground/go/intervalset"
+	"github.com/nikicat/formal-verification-eval/go/intervalset"
 	"pgregory.net/rapid"
 )
 
