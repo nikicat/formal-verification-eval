@@ -33,7 +33,7 @@ check Verus '\bexternal_body\b|\bexternal_fn_specification\b|\bassume_specificat
 
 # Gobra: `trusted` skips a function body; `assume` and `inhale` add facts.
 check Gobra '\btrusted\b|@\s*assume\b|^\s*assume\b|\binhale\b' \
-	$(ls go/sorted/*.go | grep -v '_test\.go$')
+	$(ls go/sorted/*.go go/arith/*.go | grep -v '_test\.go$')
 
 # Lean: unproved goals, new axioms, or code swapped in at run time.
 check Lean '\bsorry\b|\badmit\b|^\s*axiom\b|\bnative_decide\b|\bimplemented_by\b|@\[extern' \

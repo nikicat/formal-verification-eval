@@ -56,7 +56,8 @@ jobs:
       - name: Demo still finds the known bugs
         run: make verus-demo-check
 
-  # The same functions in Go (go/sorted), plus a mutex-shared sorted set,
+  # The same functions in Go (go/sorted), plus a mutex-shared sorted set
+  # and the Barrett and Montgomery reducers (go/arith),
   # verified with Gobra; go/demo has the original bugs and a racy insert.
   gobra:
     name: Gobra verification (Go)

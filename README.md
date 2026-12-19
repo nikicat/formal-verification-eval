@@ -224,6 +224,8 @@ operation on machine integers is checked.
 | `hi` starts at `len - 1`, empty slice | `Loop invariant might not be established. Assertion lo <= hi` |
 | `hi` starts at `len - 1` | `Loop invariant might not be established. Assertion x <= a[i]` |
 | insert with a stale position | `Fold might fail. Assertion s.data[i] <= s.data[j]` (the lock invariant, at the second `Unlock`) |
+| Barrett: `m` rounded up | `Postcondition might not hold` (`NewBarrett`: the invariant `m·q ≤ 2³²`) |
+| Montgomery: three Newton steps | a timeout: Z3 never refutes the goal; Boogie's 60 s limit makes it `Verification of 'NewMontgomery…' timed out` |
 
 On an empty slice, the Rust bug is an underflow panic. In Go, `len(a) - 1`
 is `-1`, since `len` is a signed `int`, and the loop happens to return the
@@ -593,7 +595,10 @@ go/sorted/sorted.go              the same functions in Go, with Gobra specs and 
 go/sorted/concurrent.go          SortedSet: a sorted slice behind a mutex with a lock invariant
 go/sorted/spec_checks.go         checks on the Gobra specs
 go/sorted/sorted_test.go         Go tests (run with -race)
+go/arith/                        Barrett and Montgomery reduction in Go, verified with Gobra
 go/demo/demo.go                  the original buggy code in Go, and a racy insert
+go/demo/arith.go                 their planted bugs: m rounded up, three Newton steps
+scripts/boogie-time-limit.sh     a time limit per goal for the Gobra demo, which would run forever without it
 go/demo/race/main.go             the race, reproduced with goroutines
 go/pbt/pbt.go                    the Go specs as rapid properties, with two generators each
 go/pbt/pbt_test.go               runs them against the fixed code

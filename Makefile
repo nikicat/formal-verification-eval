@@ -12,7 +12,7 @@
 #   make verus-demo   verus/demo.rs, the buggy code: expected to fail
 #
 # Gobra (Go), on go/ (see README, "Go: Gobra"):
-#   make gobra        Go tests (with -race), then verify go/sorted
+#   make gobra        Go tests (with -race), then verify go/sorted and go/arith
 #   make gobra-demo   go/demo, the buggy code and a racy insert: expected to fail
 #
 # Property-based testing (see README, "Property-based testing"):
@@ -167,24 +167,34 @@ GOBRA_IMAGE := ghcr.io/viperproject/gobra@sha256:5e96431b06c2e6209aa767df9153bb4
 # it forces Z3's legacy arithmetic solver, which regressed in the Z3 4.16.0
 # of v26.09 (see README). --noStreamErrors: with Carbon, errors are printed
 # only at the end.
-GOBRA := $(CONTAINER) run --rm -v $(CURDIR)/go:/work:Z $(GOBRA_IMAGE) \
-  --overflow --backend CARBON --noStreamErrors \
+GOBRA_FLAGS := --overflow --backend CARBON --noStreamErrors \
   --projectRoot /work -m github.com/nikicat/formal-verification-eval/go -I /work
+GOBRA := $(CONTAINER) run --rm -v $(CURDIR)/go:/work:Z $(GOBRA_IMAGE) $(GOBRA_FLAGS)
+# For the demo: a time limit per goal (see scripts/boogie-time-limit.sh).
+GOBRA_LIMITED := $(CONTAINER) run --rm -v $(CURDIR)/go:/work:Z \
+  -v $(CURDIR)/scripts/boogie-time-limit.sh:/boogie-time-limit.sh:Z $(GOBRA_IMAGE) \
+  $(GOBRA_FLAGS) --boogieExe /boogie-time-limit.sh
 GOBRA_ERRORS := ERROR viper.gobra.Gobra - \t<
+GOBRA_TIMEOUT := Verification of 'NewMontgomery_[0-9a-f]*_F' timed out
 
 gobra:
 	cd go && go vet ./... && go test -race ./...
 	$(GOBRA) -p /work/sorted
+	$(GOBRA) -p /work/arith
 
-# Expected to fail: one error per bug (the four original ones, plus a race).
+# Expected to fail: one error per bug (the four original ones, a race, and
+# Barrett's rounded-up m), plus a timeout for the three-step Montgomery.
 gobra-demo:
-	-$(GOBRA) -p /work/demo 2>&1 | grep -P -A1 '$(GOBRA_ERRORS)'
+	-$(GOBRA_LIMITED) -p /work/demo 2>&1 | grep -P -A1 "$(GOBRA_ERRORS)|$(GOBRA_TIMEOUT)"
 	cd go && go run ./demo/race
 
-GOBRA_DEMO_BUGS := 5
+GOBRA_DEMO_BUGS := 6
 gobra-demo-check:
-	@n=$$($(GOBRA) -p /work/demo 2>&1 | grep -c -P '$(GOBRA_ERRORS)'); \
-	  echo "gobra demo: $$n errors (expected $(GOBRA_DEMO_BUGS))"; test "$$n" -eq $(GOBRA_DEMO_BUGS)
+	@out=$$($(GOBRA_LIMITED) -p /work/demo 2>&1); \
+	  n=$$(printf '%s\n' "$$out" | grep -c -P '$(GOBRA_ERRORS)'); \
+	  t=$$(printf '%s\n' "$$out" | grep -c -P "^stdin.bpl.*$(GOBRA_TIMEOUT)"); \
+	  echo "gobra demo: $$n errors (expected $(GOBRA_DEMO_BUGS)), $$t timeout (expected 1)"; \
+	  test "$$n" -eq $(GOBRA_DEMO_BUGS) && test "$$t" -eq 1
 
 # TypeScript. NODE_ENV=production would make npm skip the dev dependencies,
 # which are all there is.

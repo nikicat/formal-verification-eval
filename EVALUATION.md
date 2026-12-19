@@ -224,6 +224,48 @@ inverse, divisibility by a power of two, and wrapping multiplication.
   Barrett did not show this, because its proof is about inequalities, not
   congruences.
 
+### The same two reducers in Go, with Gobra
+
+`go/arith` ports Barrett and Montgomery to Go (task Tgyg0j), with the
+specs of `verus/`, and Gobra proves them with `--overflow`, so every
+machine-integer operation is checked too. `go/demo/arith.go` has the two
+planted bugs.
+
+| | Barrett | Montgomery |
+|---|---|---|
+| Result | proved | proved |
+| Proof and specs (no comments or blanks; the Go is ~20 and ~35) | ~135 lines | ~170 lines |
+| Iterations | many runs: two whole-package runs stopped after 10 and 14 minutes, then one function at a time | ~4 runs |
+| Check time | 20 s for the package (both files); ~10–30 s for one function | |
+| Planted bug | found: `NewBarrett`'s postcondition (the invariant `m·q ≤ 2³²`) fails, in 9 s | found only with a time limit: Z3 never refutes the goal, and Gobra runs forever |
+
+- **The proof follows Verus's, with less help from the tool.** Every congruence is a written-out multiplier (`q·x = 1 + a·M`),
+  as in the Dafny proof of the TypeScript port, and every nonlinear step is
+  its own lemma: there is no `nonlinear_arith`, no `bit_vector`, no
+  modular-arithmetic library. The arithmetic lemmas (`LemmaDivMod`,
+  `LemmaUnique`, `LemmaMulLe`) are written from scratch.
+- **The cost is in failure, not success.** Carbon, the backend `make gobra`
+  uses, sets no time limit, so a goal Z3 cannot settle spins for as long as
+  one lets it. Run on the whole package, a hard or false goal looks the
+  same as a slow one. Splitting each lemma into one or two nonlinear steps
+  made each pass in seconds; finding which one spun meant verifying one
+  function at a time (`-i file@line`).
+- **A false goal looks like a hard one.** The one wrong constant in the
+  Montgomery proof (a multiplier of 8 where 1 was right, so a precondition
+  was false) showed up as a timeout, not as an error. The three-step Montgomery of the demo does too: the
+  proof that `q·qinv ≡ -1 (mod 2³²)` is false, and Z3 searches for ever.
+  `make gobra-demo-check` gives Boogie a 60 s limit per goal
+  (`scripts/boogie-time-limit.sh`); Gobra then reports "timed out", as an
+  internal error with no source position. Verus has a resource limit and
+  reports a failed assertion at its line.
+- **Gobra v26.09's gaps, each worked around where it applies:** it cannot
+  parse digit separators (`0x1_0000_0000`); it does not relate `>>` to
+  division, so shifts are written as divisions; and it knows neither bound
+  of an unsigned value (gobra#192), so contracts state `0 <= x && x <=
+  4294967295`. Wrapping `uint32` multiplication is written as a `uint64`
+  product reduced mod 2³²: Gobra's `--overflow` rejects the wrapping
+  operation itself.
+
 ## Ownership: a binary search tree
 
 `src/bst.rs` is a binary search tree of `u32` keys in
