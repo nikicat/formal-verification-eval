@@ -1,0 +1,146 @@
+# The development image: every toolchain the Makefile drives, for amd64 and arm64 alike. Each tool
+# is pinned by version and checksum. Where a tool publishes no arm64 Linux build, the arm64 image
+# runs the same tool differently, and the comment there says how.
+
+# Z3 4.12.1, the one Dafny's release bundles: the release's binary on amd64, built from the same
+# release's source on arm64, which it has no binary for. Dafny proves other goals with other Z3s.
+FROM docker.io/library/debian:trixie-20261218-slim AS z3
+ARG DEBIAN_FRONTEND=noninteractive
+ARG Z3=4.12.1
+ARG Z3_SHA256_amd64=c5360fd157b0f861ec8780ba3e51e2197e9486798dc93cd878df69a4b0c2b7c5
+ARG Z3_SRC_SHA256=a3735fabf00e1341adcc70394993c05fd3e2ae167a3e9bb46045e33084eb64a3
+RUN set -e; arch=$(dpkg --print-architecture); \
+    case $arch in amd64) tools=unzip ;; arm64) tools="g++ cmake make python3" ;; esac; \
+    apt-get update; apt-get install -y --no-install-recommends ca-certificates curl $tools; \
+    if [ "$arch" = amd64 ]; then \
+      curl -fsSLo /tmp/z3.zip "https://github.com/Z3Prover/z3/releases/download/z3-$Z3/z3-$Z3-x64-glibc-2.35.zip"; \
+      echo "$Z3_SHA256_amd64  /tmp/z3.zip" | sha256sum -c -; \
+      unzip -q -j /tmp/z3.zip "z3-$Z3-x64-glibc-2.35/bin/z3" -d /tmp; \
+    else \
+      curl -fsSLo /tmp/z3.tgz "https://github.com/Z3Prover/z3/archive/refs/tags/z3-$Z3.tar.gz"; \
+      echo "$Z3_SRC_SHA256  /tmp/z3.tgz" | sha256sum -c -; \
+      tar -C /tmp -xzf /tmp/z3.tgz; cd "/tmp/z3-z3-$Z3"; \
+      cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DZ3_BUILD_LIBZ3_SHARED=OFF -Wno-dev; \
+      cmake --build build -j"$(nproc)" --target shell; cp build/z3 /tmp/z3; \
+    fi; \
+    /tmp/z3 --version | grep -qF "Z3 version $Z3 "
+
+FROM docker.io/library/debian:trixie-20261218-slim
+
+ARG DEBIAN_FRONTEND=noninteractive
+# libicu76 for .NET (Dafny); unzip and jq for the releases below
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl git make gcc g++ libc6-dev pkg-config \
+      unzip xz-utils jq libicu76 \
+ && rm -rf /var/lib/apt/lists/*
+
+# the user VS Code connects as (devcontainer.json's remoteUser)
+RUN useradd -m -u 1000 -U vscode
+
+# Rust through rustup. 1.100.1 is the toolchain Verus is built with, and serves as stable too;
+# Charon's rustc driver needs its own nightly. The user owns the homes, so cargo fills the registry.
+ARG RUSTUP=1.29.3
+ARG RUSTUP_SHA256_amd64=b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55
+ARG RUSTUP_SHA256_arm64=9f608c142e0e38a78957d0661ba1dfaf0b6fb37184cfaa4b9a0aa57af6184282
+ARG RUST=1.100.1
+ARG CHARON_RUST=nightly-2026-11-25
+ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo PATH=/usr/local/cargo/bin:$PATH
+RUN set -e; arch=$(dpkg --print-architecture); \
+    case $arch in amd64) triple=x86_64-unknown-linux-gnu ;; arm64) triple=aarch64-unknown-linux-gnu ;; esac; \
+    curl -fsSLo /tmp/rustup-init "https://static.rust-lang.org/rustup/archive/$RUSTUP/$triple/rustup-init"; \
+    eval echo \"\$RUSTUP_SHA256_$arch  /tmp/rustup-init\" | sha256sum -c -; \
+    chmod 755 /tmp/rustup-init; /tmp/rustup-init -y -q --no-modify-path --profile minimal \
+      --default-toolchain "$RUST" -c rustfmt,clippy,rust-src; rm /tmp/rustup-init; \
+    rustup toolchain install "$CHARON_RUST" --profile minimal -c rustc-dev,rust-src,llvm-tools; \
+    chown -R vscode: "$RUSTUP_HOME" "$CARGO_HOME"
+
+# Verus, the release verus/verus-version names
+ARG VERUS_RELEASE=0.2026.12.13.c2ee748
+ARG VERUS_SHA256_amd64=89abcab3d7c28414c3f6b8a438e67a5d1f45d4432e67a6f565130be60d76e865
+ARG VERUS_SHA256_arm64=5911851bd2a2083bf4072359f14d06c57f92c31ab17237f6e75506f3d4dfc5ac
+ENV VERUS=/usr/local/lib/verus/verus
+RUN set -e; arch=$(dpkg --print-architecture); \
+    case $arch in amd64) varch=x86 ;; arm64) varch=arm64 ;; esac; \
+    curl -fsSLo /tmp/verus.zip "https://github.com/verus-lang/verus/releases/download/release/$VERUS_RELEASE/verus-$VERUS_RELEASE-$varch-linux.zip"; \
+    eval echo \"\$VERUS_SHA256_$arch  /tmp/verus.zip\" | sha256sum -c -; \
+    unzip -q /tmp/verus.zip -d /tmp/verus; mv "/tmp/verus/verus-$varch-linux" /usr/local/lib/verus; \
+    rm -r /tmp/verus.zip /tmp/verus
+
+# Aeneas and Charon, the nightly built from the commit lean/lake-manifest.json pins for the Aeneas library
+ARG AENEAS_RELEASE=nightly-2026.12.15-b89ab1e
+ARG AENEAS_SHA256_amd64=a1362b9955f1cd5540984419cb855776828a4ff938abc87139e9030473c2bbc2
+ARG AENEAS_SHA256_arm64=a326434eb3eae1569f3a213f6d2fc1280d50d020741f149b610f5bf471ddc1c3
+ENV CHARON=/usr/local/lib/aeneas/charon AENEAS=/usr/local/lib/aeneas/aeneas
+RUN set -e; arch=$(dpkg --print-architecture); \
+    case $arch in amd64) aarch=x86_64 ;; arm64) aarch=aarch64 ;; esac; \
+    curl -fsSLo /tmp/aeneas.tgz "https://github.com/AeneasVerif/aeneas/releases/download/$AENEAS_RELEASE/aeneas-linux-$aarch.tar.gz"; \
+    eval echo \"\$AENEAS_SHA256_$arch  /tmp/aeneas.tgz\" | sha256sum -c -; \
+    mkdir /usr/local/lib/aeneas; tar -C /usr/local/lib/aeneas -xzf /tmp/aeneas.tgz aeneas charon charon-driver; \
+    rm /tmp/aeneas.tgz
+
+# Lean through elan, which installs the toolchains lean/ and ts/ name on first use
+ARG ELAN=v4.5.0
+ARG ELAN_SHA256_amd64=797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4
+ARG ELAN_SHA256_arm64=bcbd317af7c5b6a14c55cbaa601045f4bd2513ec36ae38cc0764bd894e270695
+ENV ELAN_HOME=/usr/local/elan PATH=/usr/local/elan/bin:$PATH
+RUN set -e; arch=$(dpkg --print-architecture); \
+    case $arch in amd64) triple=x86_64-unknown-linux-gnu ;; arm64) triple=aarch64-unknown-linux-gnu ;; esac; \
+    curl -fsSLo /tmp/elan.tgz "https://github.com/leanprover/elan/releases/download/$ELAN/elan-$triple.tar.gz"; \
+    eval echo \"\$ELAN_SHA256_$arch  /tmp/elan.tgz\" | sha256sum -c -; \
+    tar -C /tmp -xzf /tmp/elan.tgz elan-init; /tmp/elan-init -y --no-modify-path --default-toolchain none; \
+    rm /tmp/elan.tgz /tmp/elan-init; chown -R vscode: "$ELAN_HOME"
+
+# Go, the release go/go.mod's go line takes
+ARG GO=1.27.5
+ARG GO_SHA256_amd64=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
+ARG GO_SHA256_arm64=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb
+ENV PATH=/usr/local/go/bin:$PATH
+RUN set -e; arch=$(dpkg --print-architecture); \
+    curl -fsSLo /tmp/go.tgz "https://go.dev/dl/go$GO.linux-$arch.tar.gz"; \
+    eval echo \"\$GO_SHA256_$arch  /tmp/go.tgz\" | sha256sum -c -; \
+    tar -C /usr/local -xzf /tmp/go.tgz; rm /tmp/go.tgz
+
+# Node, for ts/
+ARG NODE=26.13.1
+ARG NODE_SHA256_amd64=5c063e46bab0fbc1c17cc445d7ff129cbdcd0471be6ed83b6ab864f8143bc864
+ARG NODE_SHA256_arm64=89e1853138db51e8b82d3e98ba9c0d3f2956a28e5e55ea1b7e12d25aae92d5dd
+RUN set -e; arch=$(dpkg --print-architecture); \
+    case $arch in amd64) narch=x64 ;; arm64) narch=arm64 ;; esac; \
+    curl -fsSLo /tmp/node.txz "https://nodejs.org/dist/v$NODE/node-v$NODE-linux-$narch.tar.xz"; \
+    eval echo \"\$NODE_SHA256_$arch  /tmp/node.txz\" | sha256sum -c -; \
+    tar -C /usr/local --strip-components=1 -xJf /tmp/node.txz "node-v$NODE-linux-$narch/bin" "node-v$NODE-linux-$narch/lib"; \
+    rm /tmp/node.txz
+
+# Dafny, the version the Makefile's DAFNY_VERSION names. Its releases have no arm64 Linux build, so
+# both images run its NuGet package, which is .NET bytecode, on .NET's runtime, with the Z3 above.
+ARG DOTNET=8.0.34
+ARG DOTNET_SHA512_amd64=3949c533b04b0f2b8ed7f6a595409806857891de07eca5ff2795c3ffecc5c373c8977ce296ea1124cef0890f8afeb3365a3bb8514d11a91ba79adb5c47c27ddb
+ARG DOTNET_SHA512_arm64=55a87aaf098481bc73082422a6bbbea0f796347076cfb74c8992685cb75d9a1d334313c9b013d726886086c22be11a234596edc43ecbb5057f585042acbc621d
+ARG DAFNY=4.11.0
+ARG DAFNY_SHA256=42f1000c3a8c894a9b362c2ff69adc2756a2484d599e3a0e5ce2f0eabaffe85f
+ENV DOTNET_ROOT=/usr/local/lib/dotnet DOTNET_CLI_TELEMETRY_OPTOUT=1 DAFNY_DIR=/usr/local/lib/dafny
+RUN set -e; arch=$(dpkg --print-architecture); \
+    case $arch in amd64) darch=x64 ;; arm64) darch=arm64 ;; esac; \
+    curl -fsSLo /tmp/dotnet.tgz "https://builds.dotnet.microsoft.com/dotnet/Runtime/$DOTNET/dotnet-runtime-$DOTNET-linux-$darch.tar.gz"; \
+    eval echo \"\$DOTNET_SHA512_$arch  /tmp/dotnet.tgz\" | sha512sum -c -; \
+    mkdir "$DOTNET_ROOT"; tar -C "$DOTNET_ROOT" -xzf /tmp/dotnet.tgz; ln -s "$DOTNET_ROOT/dotnet" /usr/local/bin/dotnet; \
+    curl -fsSLo /tmp/dafny.nupkg "https://www.nuget.org/api/v2/package/dafny/$DAFNY"; \
+    echo "$DAFNY_SHA256  /tmp/dafny.nupkg" | sha256sum -c -; \
+    unzip -q /tmp/dafny.nupkg 'tools/net8.0/any/*' -d /tmp/dafny; mv /tmp/dafny/tools/net8.0/any "$DAFNY_DIR"; \
+    printf '#!/bin/sh\nexec dotnet %s/Dafny.dll "$@"\n' "$DAFNY_DIR" > "$DAFNY_DIR/dafny"; chmod 755 "$DAFNY_DIR/dafny"; \
+    rm -r /tmp/dotnet.tgz /tmp/dafny.nupkg /tmp/dafny
+COPY --from=z3 /tmp/z3 /usr/local/bin/z3
+
+# The Makefile runs Gobra in a container: here, the image gobra/Containerfile builds, with the podman
+# that the dev environment provides
+ENV CONTAINER=podman GOBRA_IMAGE=localhost/gobra
+
+# The pins above must name what the repo pins, or the image would check the proofs with other tools.
+# Last, so that a change to these files rebuilds only this layer.
+COPY verus/verus-version lean/lake-manifest.json Makefile /tmp/pins/
+RUN set -e; cd /tmp/pins; \
+    test "$(cat verus-version)" = "$VERUS_RELEASE" || { echo "verus/verus-version is not VERUS_RELEASE=$VERUS_RELEASE" >&2; exit 1; }; \
+    rev=$(jq -r '.packages[] | select(.name == "aeneas") | .rev' lake-manifest.json); \
+    case $rev in "${AENEAS_RELEASE##*-}"*) ;; *) echo "lean/lake-manifest.json pins Aeneas $rev, not AENEAS_RELEASE=$AENEAS_RELEASE" >&2; exit 1 ;; esac; \
+    test "$(sed -n 's/^DAFNY_VERSION := //p' Makefile)" = "$DAFNY" || { echo "the Makefile's DAFNY_VERSION is not DAFNY=$DAFNY" >&2; exit 1; }; \
+    rm -r /tmp/pins
