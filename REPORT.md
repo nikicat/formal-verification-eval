@@ -34,18 +34,18 @@ Each has planted bugs that must keep failing in CI.
 
 ## The verdict in one table
 
-✅ strong · 🟡 works, with a cost · ❌ weak or out of reach · — not tried
+✅ strong · 🟡 works, with a cost · ❌ weak or out of reach · — not tried yet (the task named will fill it) · n/a cannot apply
 
 | | Aeneas + Lean | Verus | Gobra | LemmaScript (Lean / Dafny) | loom | tla-ts | PBT |
 |---|---|---|---|---|---|---|---|
 | Guarantee | ✅ all inputs, kernel-checked | ✅ all inputs | ✅ all inputs (small functions only) | 🟡 all inputs, of an idealized model of JS | 🟡 all schedules within a bound | 🟡 all action sequences within a bound | ❌ sampled inputs |
 | Effort to first green | ❌ high | ✅ low on simple code, 🟡 on invariants | ❌ high, mostly the tool | 🟡 Lean high, Dafny moderate | ✅ low | ✅ low, no annotations | ✅ lowest |
-| Cost of a change | 🟡 more rounds, but local | ✅ local, few runs | — | 🟡 `lsc regen` keeps the hand-written proof | ✅ none | ✅ none | ✅ none |
+| Cost of a change | 🟡 more rounds, but local | ✅ local, few runs | n/a: no `IntervalSet` proof to change | 🟡 `lsc regen` keeps the hand-written proof | ✅ none | ✅ none | ✅ none |
 | Drift from the shipped code | ✅ regenerated and diffed in CI | ✅ none when the shipped file is annotated; ❌ in transcriptions | ✅ none | ✅ regenerated and diffed in CI | ✅ runs the shipped code | ✅ runs the shipped code | ✅ runs the shipped code |
 | Idiomatic code | 🟡 4 of 12 Rust idioms as written | ✅ 9 of 12 | 🟡 | 🟡 pdd-kit's stricter rules refused it | ✅ | ✅ | ✅ |
-| Deep math (modular, `ZMod`) | ✅ | 🟡 sliced for Z3 | — | — | ❌ | ❌ | 🟡 finds bugs, proves nothing |
+| Deep math (modular, `ZMod`) | ✅ | 🟡 sliced for Z3 | — task Tgyg0j | — task Tkayqc | ❌ | ❌ | 🟡 finds bugs, proves nothing |
 | Concurrency, locks | ❌ single-threaded model | ✅ | ✅ | ❌ | ✅ | 🟡 steps split by hand | ❌ |
-| Async code (races at `await`) | — | — | — | ❌ rejects `await` | — | 🟡 skips async functions: a hand-written step model | ✅ fast-check's scheduler, on the real code (random, not exhaustive) |
+| Async code (races at `await`) | ❌ no `async`: Charon drops coroutines, Aeneas emits no functions | — `async fn` and `.await` verify, as sequential code; races: task T0xa05 | n/a: Go has goroutines, not `await` (see locks) | ❌ rejects `await` | — task Tmmmp3 | 🟡 skips async functions: a hand-written step model | ✅ fast-check's scheduler, on the real code (random, not exhaustive) |
 | Memory orderings | ❌ | ❌ cannot state them | ❌ (Go has none weaker) | ❌ | ✅ only one | ❌ | ❌ |
 | Trusted base | small: Lean kernel + translation + `std` models | Verus + Z3 + vstd | Gobra + Viper + Z3 | lsc + its JS model + Lean or Dafny/Z3 | loom's memory model | the TS→TLA+ translation, the TLC port | the generator |
 
@@ -58,22 +58,22 @@ not say "false" rather than "too hard"; a counterexample does.
 
 | Bug class (example here) | Provers (Lean, Verus, Gobra) | LemmaScript | loom | tla-ts | PBT |
 |---|---|---|---|---|---|
-| **Integer overflow** (`isqrt`: `mid * mid`; `hi - lo + 1` at `u32::MAX`, not planted) | ✅ all three, including the unplanted one | ❌ cannot be stated: `number` is a mathematical integer | — | ❌ default bounds are -3..3 | 🟡 `mid*mid` at once; `u32::MAX` only with edge values in the generator |
-| **Out-of-range index, underflow** (`lower_bound` on an empty slice) | ✅ | 🟡 Lean: only reads you `assert`; Dafny checks every read | — | ✅ JS semantics | ✅ within a few cases |
-| **Broken data-structure invariant** (`IntervalSet`: touching ranges not merged) | ✅ Lean, Verus; Gobra could not finish the proof at all | ✅ both backends | — | ✅ two-step trace | 🟡 a uniform generator misses it; small values (rapid, informed proptest) find it |
-| **Wrong for a rare domain value** (Montgomery: right for the NTT primes, wrong for `q = 3`) | ✅ | — | — | — | 🟡 the informed generator *missed* it, the uniform one found it |
-| **Nonlinear arithmetic** (Barrett: `m` rounded up) | ✅ (both needed the same human insight) | — | — | — | ✅ |
-| **Ownership, aliasing** (BST: a duplicate key goes right) | ✅ | — | — | — | 🟡 only when keys repeat |
-| **Race behind correct locks** (a writer slips between two locks) | ✅ Verus, Gobra; Aeneas cannot model threads | ❌ | — | — | ❌ a schedule, not an input; `go test -race` misses it too |
+| **Integer overflow** (`isqrt`: `mid * mid`; `hi - lo + 1` at `u32::MAX`, not planted) | ✅ all three, including the unplanted one | ❌ cannot be stated: `number` is a mathematical integer | n/a: loom explores thread schedules; on sequential code it is one test | ❌ default bounds are -3..3 | 🟡 `mid*mid` at once; `u32::MAX` only with edge values in the generator |
+| **Out-of-range index, underflow** (`lower_bound` on an empty slice) | ✅ | 🟡 Lean: only reads you `assert`; Dafny checks every read | n/a: loom explores thread schedules; on sequential code it is one test | ✅ JS semantics | ✅ within a few cases |
+| **Broken data-structure invariant** (`IntervalSet`: touching ranges not merged) | ✅ Lean, Verus; Gobra could not finish the proof at all | ✅ both backends | n/a: loom explores thread schedules; on sequential code it is one test | ✅ two-step trace | 🟡 a uniform generator misses it; small values (rapid, informed proptest) find it |
+| **Wrong for a rare domain value** (Montgomery: right for the NTT primes, wrong for `q = 3`) | ✅ | — task Tkayqc | n/a: loom explores thread schedules; on sequential code it is one test | — task Tkayqc | 🟡 the informed generator *missed* it, the uniform one found it |
+| **Nonlinear arithmetic** (Barrett: `m` rounded up) | ✅ (both needed the same human insight) | — task Tkayqc | n/a: loom explores thread schedules; on sequential code it is one test | — task Tkayqc | ✅ |
+| **Ownership, aliasing** (BST: a duplicate key goes right) | ✅ | — task Tkayqc | n/a: loom explores thread schedules; on sequential code it is one test | — task Tkayqc | 🟡 only when keys repeat |
+| **Race behind correct locks** (a writer slips between two locks) | ✅ Verus, Gobra; Aeneas cannot model threads | ❌ | — task Tmmmp3 | n/a: TypeScript has no threads; an async lock would be a model | ❌ a schedule, not an input; `go test -race` misses it too |
 | **Protocol ordering** (SPSC `EarlyTail`) | ✅ Verus, by ownership of a ghost token, in a transcription | ❌ | ✅ | 🟡 would need a hand-made step model | ❌ |
 | **Weak memory ordering** (SPSC `RelaxedTail`) | ❌ Verus's atomics are sequentially consistent | ❌ | ✅ **the only one** | ❌ | ❌; a stress test on x86 never sees it |
-| **Lost update across an `await`** (reservations: a compare-and-set's failure ignored) | — | ❌ rejects `await` | — | ✅ in a hand-written step model | ✅ with fast-check's scheduler, in ~8 cases; an ordinary test missed it in 20 of 20 runs |
-| **Order of writes across `await`s** (reservations: reservation written before the stock is taken; a `cancel` in between) | — | ❌ | — | ✅ in the model | ✅ with the scheduler; an ordinary test missed it in 20 of 20 runs |
-| **Half-done update on failure** (reservations: a declined payment keeps the stock) | — | ❌ | — | ✅ | ✅ any test |
-| **Lost update between transactions** (naive SQL `reserve` at read committed) | — | — | — | ✅ in a model of the isolation levels | ✅ fast-check's scheduler on real Postgres, within ~4 cases |
-| **Write skew** (a per-customer quota under snapshot isolation, Postgres's repeatable read) | — | — | — | ✅ in the model | ✅ on real Postgres, within ~2–17 cases |
-| **Hang, non-termination** (`Isqrt(MaxUint32)` in Go wraps and loops) | ✅ found, as the overflow behind it; Verus and Lean also prove termination | — | — | — | 🟡 only with timeouts, and a hung goroutine cannot be stopped |
-| **Input outside the model** (`0.5`, `2**53`, `NaN` in TypeScript) | n/a | ❌ outside the model by design | — | 🟡 real semantics, if the bounds include them | 🟡 if the generator makes them (not yet measured: task Tqv6zk) |
+| **Lost update across an `await`** (reservations: a compare-and-set's failure ignored) | — Verus: task T0xa05; Lean: no `async`; Gobra: n/a, no `await` | ❌ rejects `await` | — task Tmmmp3 | ✅ in a hand-written step model | ✅ with fast-check's scheduler, in ~8 cases; an ordinary test missed it in 20 of 20 runs |
+| **Order of writes across `await`s** (reservations: reservation written before the stock is taken; a `cancel` in between) | — Verus: task T0xa05; Lean: no `async`; Gobra: n/a, no `await` | ❌ | — task Tmmmp3 | ✅ in the model | ✅ with the scheduler; an ordinary test missed it in 20 of 20 runs |
+| **Half-done update on failure** (reservations: a declined payment keeps the stock) | — Verus: task T0xa05; Lean: no `async`; Gobra: n/a, no `await` | ❌ | — task Tmmmp3 | ✅ | ✅ any test |
+| **Lost update between transactions** (naive SQL `reserve` at read committed) | n/a: no model of a database | n/a: no model of a database | n/a: no database | ✅ in a model of the isolation levels | ✅ fast-check's scheduler on real Postgres, within ~4 cases |
+| **Write skew** (a per-customer quota under snapshot isolation, Postgres's repeatable read) | n/a: no model of a database | n/a: no model of a database | n/a: no database | ✅ in the model | ✅ on real Postgres, within ~2–17 cases |
+| **Hang, non-termination** (`Isqrt(MaxUint32)` in Go wraps and loops) | ✅ found, as the overflow behind it; Verus and Lean also prove termination | — task Tkayqc | n/a: loom explores thread schedules; on sequential code it is one test | — task Tkayqc | 🟡 only with timeouts, and a hung goroutine cannot be stopped |
+| **Input outside the model** (`0.5`, `2**53`, `NaN` in TypeScript) | n/a | ❌ outside the model by design | n/a | 🟡 real semantics, if the bounds include them | 🟡 if the generator makes them (not yet measured: task Tkayqc) |
 | **Wrong spec** (the spec does not say what was meant) | ❌ no tool catches it | ❌ | ❌ | ❌ | 🟡 a second, independent statement of intent |
 
 Two things only the provers report, which can be a cost or a feature:
