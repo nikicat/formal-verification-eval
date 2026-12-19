@@ -505,7 +505,9 @@ per configuration.
 `make reservations-loom` runs every interleaving of every pair of
 handlers under loom, and finds each planted bug; `make
 reservations-stress` runs the same bugs on real threads, which show them
-in a few runs out of 100 000.
+in a few runs out of 100 000. `verus/reservations.rs` proves the same
+service in Verus, for two handlers, with a ghost token per handler for the
+stock it has in flight.
 
 `ts/src/arith.ts` and `ts/src/bst.ts` are `isqrt`, Barrett, Montgomery
 and the BST of `src/` in TypeScript, proved with LemmaScript (Dafny),
@@ -583,6 +585,8 @@ reservations/tests/loom.rs       every interleaving of every pair of handlers, w
 reservations/examples/stress.rs  the planted bugs on real threads, for comparison
 verus/spsc.rs                    the ring buffer transcribed into Verus, and proved
 verus/demo_spsc.rs               its protocol bug, rejected by Verus
+verus/reservations.rs            reservations/ transcribed into Verus, proved with ghost tokens per handler
+verus/demo_reservations.rs       its three planted bugs, each rejected by Verus
 go/intervalset/intervalset.go    the Go version: Gobra could not verify it
 verus/verus-version              the Verus release used locally and in CI
 go/sorted/sorted.go              the same functions in Go, with Gobra specs and lemmas

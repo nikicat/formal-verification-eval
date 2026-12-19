@@ -106,10 +106,12 @@ verus:
 	$(VERUS) $(VERUS_FLAGS) idioms/src/lib.rs
 	$(VERUS) $(VERUS_FLAGS) verus/spsc.rs
 	$(VERUS) $(VERUS_FLAGS) verus/bst_loop.rs
+	$(VERUS) $(VERUS_FLAGS) verus/reservations.rs
 
 # Expected to fail: one error per bug (the eight above, plus a race).
 verus-demo:
 	-$(VERUS) $(VERUS_FLAGS) verus/demo.rs
+	-$(VERUS) $(VERUS_FLAGS) verus/demo_reservations.rs 2>&1 | grep -E -A3 '$(VERUS_ERRORS)'
 
 VERUS_DEMO_BUGS := 9
 verus-demo-check:
@@ -117,6 +119,8 @@ verus-demo-check:
 	  echo "verus demo: $$n errors (expected $(VERUS_DEMO_BUGS))"; test "$$n" -eq $(VERUS_DEMO_BUGS)
 	@n=$$($(VERUS) $(VERUS_FLAGS) verus/demo_spsc.rs 2>&1 | grep -c '^error\[E0382\]'); \
 	  echo "verus spsc demo: $$n errors (expected 1)"; test "$$n" -eq 1
+	@$(VERUS) $(VERUS_FLAGS) verus/demo_reservations.rs 2>&1 | grep -q '^verification results:: [0-9]* verified, 3 errors$$' && \
+	  echo "verus reservations demo: one failed function per planted bug (3)"
 
 # loom builds with --cfg loom, in its own target directory so that it does
 # not rebuild the normal one.

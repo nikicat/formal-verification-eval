@@ -754,6 +754,54 @@ guarantee only within its bound.
   a thread, not a future, so a bug in how a Tokio task is polled or
   cancelled is out of its scope; loom models threads, atomics and locks.
 
+### The same service, proved in Verus
+
+`verus/reservations.rs` transcribes `reservations/` into Verus (task
+T0xa05), as `verus/spsc.rs` does the ring buffer, and proves that once both
+handlers have returned, the stock plus what the reservations hold is what
+it started with, whatever the interleaving.
+
+- **A lock invariant is not enough; ghost tokens are.** Between two store
+  calls of one handler, stock can be in flight: taken by a `reserve` but
+  not yet reserved, or taken back by a `cancel` but not yet returned. The
+  invariant counts it: `stock + reserved + in flight == START`. Each
+  handler holds a `vstd` `GhostVar` with its own amount in flight, the
+  lock holds the matching authority, and only the token's holder can
+  change the amount. So a handler knows, from one call to the next, what
+  it has in flight, and `reserve` and `cancel` must end with nothing in
+  flight.
+- **Each planted bug fails the proof in its own function** (`verus/
+  demo_reservations.rs`: "12 verified, 3 errors"): the lost update fails
+  `adjust`'s postcondition (the compare-and-set may not have written, so
+  the stock was never taken); the reservation written first fails
+  `add_reservation`'s precondition (nothing is in flight yet to reserve);
+  the missing compensation fails `reserve`'s postcondition (stock is left
+  in flight).
+- **The cost**: 254 lines against ~120 of Rust, about half of them ghost
+  state, the invariant and contracts; it verifies in ~1 s. The design took
+  longer than the writing: the first version, with an array of tokens and
+  a ghost index, did not type-check, since executable code cannot pick a
+  slot by a ghost value.
+- **What the transcription changes**, to keep the proof small:
+  - two handlers, each with its token, and two reservation ids, a slot
+    each. With n handlers, the invariant needs a sum over a map of tokens;
+    loom has the same bound, as a loop in its test.
+  - `put_item_if` compares the whole item, not just its version. Every
+    write bumps the version, so the two agree, but proving that would need
+    a ghost history of versions.
+  - the payment's answer is an input of `reserve`, so every outcome is
+    covered without a trusted stub.
+- **Not proved: termination.** `adjust` retries its compare-and-set until
+  it wins, as the Rust does, and under contention another handler can win
+  every time. Its loop opts out of Verus's termination check, and
+  `check-trusted` allows that one attribute in this file; what is proved
+  holds whenever the handlers return. A retry bound would not help: a
+  `cancel` that gives up putting stock back leaves it in flight.
+- **Against loom**: loom checks the Rust itself, every interleaving of
+  every pair of handler kinds, in 0.4 s, with ~130 lines of test and no
+  proof; Verus covers every interleaving and every input of two handlers,
+  on a transcription that must be kept in step by hand.
+
 ### Across processes: the database's isolation level
 
 `ts/src/reservations.ts` keeps its store in memory, so each call is

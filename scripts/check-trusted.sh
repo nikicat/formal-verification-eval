@@ -24,6 +24,13 @@ check() { # tool, regex, files...
 check Verus '\bexternal_body\b|\bexternal_fn_specification\b|\bassume_specification\b|verifier::external\b|\bassume\s*\(|\badmit\s*\(|exec_allows_no_decreases' \
 	verus/lib.rs verus/concurrent.rs verus/spec_checks.rs verus/spsc.rs verus/bst_loop.rs src/interval_set.rs src/interval_set/proofs.rs src/interval_set/order.rs src/barrett.rs src/montgomery.rs src/montgomery/proofs.rs src/bst.rs idioms/src/as_written.rs idioms/src/rewritten.rs
 
+# The same for verus/reservations.rs, but for the retry loop of `adjust`,
+# which opts out of the termination check: under contention another
+# handler can win every compare-and-set, so termination cannot be proved;
+# what holds whenever it returns is.
+check Verus '\bexternal_body\b|\bexternal_fn_specification\b|\bassume_specification\b|verifier::external\b|\bassume\s*\(|\badmit\s*\(' \
+	verus/reservations.rs
+
 # Gobra: `trusted` skips a function body; `assume` and `inhale` add facts.
 check Gobra '\btrusted\b|@\s*assume\b|^\s*assume\b|\binhale\b' \
 	$(ls go/sorted/*.go | grep -v '_test\.go$')
