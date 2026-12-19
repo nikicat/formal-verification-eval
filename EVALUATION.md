@@ -1040,8 +1040,10 @@ tools, Gobra most of it).
 
 | Tool | Drop a conjunct (`isqrt`) | Add a precondition | Unsatisfiable precondition | Loosen `lower_bound`'s spec |
 |---|---|---|---|---|
-| Aeneas + Lean | 🟡 the proof breaks: a tactic assumed the spec's shape | ❌ nothing | ❌ nothing | 🟡 the proof breaks: an `rcases` pattern assumed the shape |
-| Verus | ❌ nothing | ❌ nothing | ❌ nothing | ✅ spec checks: the uniqueness lemma and the "PR #1's answer is rejected" check |
+| Aeneas + Lean, first | 🟡 the proof breaks: a tactic assumed the spec's shape | ❌ nothing | ❌ nothing | 🟡 the proof breaks: an `rcases` pattern assumed the shape |
+| Aeneas + Lean, with contract tests | ✅ (the old tactic still breaks first) | ✅ contract test | ✅ contract test | ✅ (likewise) |
+| Verus, first | ❌ nothing | ❌ nothing | ❌ nothing | ✅ spec checks: the uniqueness lemma and the "PR #1's answer is rejected" check |
+| Verus, with contract tests | ✅ contract test | ✅ contract test | ✅ contract test | ✅ |
 | Gobra | ✅ spec check | ✅ spec check | ✅ spec check | ✅ spec check |
 | LemmaScript (Dafny) | ❌ nothing | ❌ nothing: `lsc regen` merges the new `requires` into the hand-written proof, which still verifies | ❌ nothing | not run |
 | proptest | ❌ nothing | n/a | n/a | not run |
@@ -1056,29 +1058,37 @@ tools, Gobra most of it).
 - **A spec check that restates the spec catches nothing.** The Lean and
   Verus uniqueness theorems for `isqrt` are about the formula
   `r² ≤ n < (r+1)²`, written out again, not about `isqrt`'s contract. They
-  keep passing whatever happens to the contract.
+  keep passing whatever happens to the contract. Lean and Verus now have
+  contract tests too (`isqrt_contract_131072`, `isqrt_contract_max` and
+  `lower_bound_contract_first_copy` in `SpecChecks.lean`; their
+  counterparts in `verus/spec_checks.rs`), about 75 lines with comments, and the
+  rerun caught all eight weakenings.
 - **A shared definition is protected by its checks.** `lower_bound`'s spec
   is a named definition (`is_lower_bound`) that the contract and the spec
   checks both use, so loosening it breaks the checks, in Verus as in
   Gobra. The weakness is a spec written inline, in the contract alone.
-- **A proof that breaks is not a check.** Lean noticed two of the edits
-  only because a tactic (`rcases`, `simp`) expected the old shape; a
-  one-line change to the proof makes it pass again. A weaker spec is
-  easier to prove, so a robust proof would have noticed nothing.
+- **A proof that breaks is not a check.** Before the contract tests, Lean
+  noticed two of the edits only because a tactic (`rcases`, `simp`)
+  expected the old shape; a one-line change to the proof makes it pass
+  again. A weaker spec is easier to prove, so a robust proof would have
+  noticed nothing. With the contract tests, the tactic still breaks first
+  for these two, so the build never reaches the new checks; they would
+  fail regardless, since `r·r ≤ n` alone allows `r = 0`.
 - **A precondition is the easiest drift to miss.** Adding one, even one
   nothing can meet (`n < 0`), makes the proof easier and leaves the spec
-  checks of the formula untouched. Only Gobra's call-site check, which has
-  to meet the precondition, noticed.
+  checks of the formula untouched. Only a check that calls the function
+  has to meet it. A precondition that still admits the test's input
+  (`n < 200000` for `131072`) would get past one call, which is why
+  `isqrt` is also checked at `u32::MAX`.
 - **Properties drift the same way.** A PBT property or a tla-ts invariant
   with a conjunct dropped still passed, and the demos still found their
   planted `isqrt` bugs, which overflow or hang rather than return a wrong
   answer.
 
-So the countermeasure is cheap: for each function, one spec check that
+So the countermeasure is cheap: for each function, a spec check that
 *calls* it with a fixed input and proves the exact answer from the
-contract, as `go/sorted/spec_checks.go` does. Lean and Verus can do the
-same (a `theorem` that applies `isqrt.spec` to `131072`, an exec test
-function in Verus); this repo's checks of `isqrt` do not.
+contract alone, as `go/sorted/spec_checks.go` does and as Lean and Verus
+now do. LemmaScript and the property-based tools have no such check here.
 
 ## Findings
 
@@ -1153,7 +1163,8 @@ a problem for this repo's Verus copy of the three functions of
 Aeneas still build. Spec drift, a spec that no longer says what was
 meant, is caught only by a spec check that calls the function and proves
 its exact answer from the contract (see "Spec drift, measured": Gobra's
-checks caught every weakening, Lean's and Verus's of `isqrt` none).
+checks caught every weakening; Lean's and Verus's caught none of
+`isqrt`'s until they got such checks, and then all).
 
 ## Recommendations
 
