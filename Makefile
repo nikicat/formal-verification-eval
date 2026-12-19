@@ -141,7 +141,7 @@ loom-demo-check:
 # Gobra runs from its container image (it ships no binaries), pinned by
 # digest: v26.09. CONTAINER can be docker or podman.
 CONTAINER ?= docker
-GOBRA_IMAGE := ghcr.io/viperproject/gobra@sha256:5e96431b06c2e6209aa767df9153bb4cf8b2620598598f1d7d3f3a74c09c14f9
+GOBRA_IMAGE ?= ghcr.io/viperproject/gobra@sha256:5e96431b06c2e6209aa767df9153bb4cf8b2620598598f1d7d3f3a74c09c14f9
 # --backend CARBON: Gobra's default backend (Silicon) times out on Isqrt:
 # it forces Z3's legacy arithmetic solver, which regressed in the Z3 4.16.0
 # of v26.09 (see README). --noStreamErrors: with Carbon, errors are printed
