@@ -22,6 +22,10 @@ method mem (s : Array Range) (x : Int) returns (res : Bool)
   do
     return Pure.mem s x
 
+method within (lo : Int) (hi : Int) (x : Int) returns (res : Bool)
+  do
+    return Pure.within lo hi x
+
 method firstEndingAtOrAfter (s : Array Range) (x : Int) returns (res : Index)
   requires require_1: (Pure.valid s : Prop)
   ensures ensures_1: (0 ≤ res : Prop)
@@ -40,6 +44,7 @@ method firstEndingAtOrAfter (s : Array Range) (x : Int) returns (res : Index)
       decreasing hi - lo
     do
       let mid : Index := (lo + hi) / 2
+      assertGadget (mid < s.size)
       if (s[mid]!).hi < x then
         lo := mid + 1
       else
@@ -72,7 +77,7 @@ method insertRange (s : Array Range) (a : Int) (b : Int) returns (res : Array Ra
       invariant invariant_3: (j = i → lo = a ∧ hi = b : Prop)
       invariant invariant_4: (i < j → lo = Min.min a (s[i]!).lo ∧ hi = Max.max b (s[((j : Int) - (1 : Int)).toNat]!).hi : Prop)
       invariant invariant_5: (∀ k : Nat, i ≤ k → k < j → lo ≤ (s[k]!).lo ∧ (s[k]!).hi ≤ hi : Prop)
-      invariant invariant_6: (∀ x : Int, lo ≤ x → x < hi → a ≤ x ∧ x < b ∨ (∃ k : Nat, i ≤ k ∧ k < j ∧ (s[k]!).lo ≤ x ∧ x < (s[k]!).hi) : Prop)
+      invariant invariant_6: (∀ x : Int, Pure.within lo hi x → a ≤ x ∧ x < b ∨ (∃ k : Nat, i ≤ k ∧ k < j ∧ (s[k]!).lo ≤ x ∧ x < (s[k]!).hi) : Prop)
       decreasing s.size - j
     do
       if (s[j]!).lo < lo then

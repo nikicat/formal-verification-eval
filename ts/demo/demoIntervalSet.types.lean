@@ -41,4 +41,7 @@ termination_by s.size - i
 def mem (s : Array Range) (x : Int) : Bool :=
   memFrom s 0 x
 
+def within (lo : Int) (hi : Int) (x : Int) : Bool :=
+  lo ≤ x ∧ x < hi
+
 end Pure

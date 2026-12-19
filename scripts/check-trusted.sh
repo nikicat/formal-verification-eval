@@ -38,5 +38,9 @@ check LemmaScript '//@\s*(assume|havoc|autohavoc|extern|skip)\b' ts/src/interval
 check Lean '\bsorry\b|\badmit\b|^\s*axiom\b|\bnative_decide\b|\bimplemented_by\b|@\[extern' \
 	ts/src/intervalSet.spec.lean ts/src/intervalSet.proof.lean
 
+# Dafny (the LemmaScript Dafny backend's proof file): assumed facts, axioms,
+# bodies skipped or swapped.
+check Dafny '\bassume\b|\{:axiom\}|\{:verify\s+false\}|\{:extern\b|\{:only\b' ts/src/intervalSet.dfy
+
 [ $status -eq 0 ] && echo "check-trusted: no escape hatches in the verified code"
 exit $status

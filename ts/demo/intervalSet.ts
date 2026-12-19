@@ -43,6 +43,15 @@ export function mem(s: Range[], x: number): boolean {
   return memFrom(s, 0, x);
 }
 
+/**
+ * `lo <= x < hi`, as a function: a quantifier over `x` needs a term that
+ * holds `x` for Z3 to instantiate it on (a trigger), and arithmetic is not
+ * one. Only the Dafny proof needs it.
+ */
+export function within(lo: number, hi: number, x: number): boolean {
+  return lo <= x && x < hi;
+}
+
 /** The index of the first range with `hi >= x`, or `s.length`: a binary search. */
 export function firstEndingAtOrAfter(s: Range[], x: number): Index {
   //@ requires valid(s)
@@ -57,6 +66,7 @@ export function firstEndingAtOrAfter(s: Range[], x: number): Index {
     //@ invariant forall(k: nat, hi <= k && k < s.length ==> x <= s[k].hi)
     //@ decreases hi - lo
     const mid: Index = Math.floor((lo + hi) / 2);
+    //@ assert mid < s.length
     if (s[mid].hi < x) {
       lo = mid + 1;
     } else {
@@ -89,7 +99,7 @@ export function insertRange(s: Range[], a: number, b: number): Range[] {
     //@ invariant j === i ==> lo === a && hi === b
     //@ invariant i < j ==> lo === Math.min(a, s[i].lo) && hi === Math.max(b, s[j - 1].hi)
     //@ invariant forall(k: nat, i <= k && k < j ==> lo <= s[k].lo && s[k].hi <= hi)
-    //@ invariant forall(x, lo <= x && x < hi ==> (a <= x && x < b) || exists(k: nat, i <= k && k < j && s[k].lo <= x && x < s[k].hi))
+    //@ invariant forall(x, within(lo, hi, x) ==> (a <= x && x < b) || exists(k: nat, i <= k && k < j && s[k].lo <= x && x < s[k].hi))
     //@ decreases s.length - j
     if (s[j].lo < lo) lo = s[j].lo;
     if (s[j].hi > hi) hi = s[j].hi;

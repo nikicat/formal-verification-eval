@@ -116,7 +116,8 @@ jobs:
         run: make demo-check
 
   # The interval set in TypeScript (ts/): proved with LemmaScript's Lean
-  # backend (Velvet 2 + Mathlib), and model-checked with tla-ts.
+  # backend (Velvet 2 + Mathlib) and its Dafny backend, and model-checked
+  # with tla-ts.
   typescript:
     name: TypeScript (LemmaScript, tla-ts)
     runs-on: ubuntu-latest
@@ -131,6 +132,14 @@ jobs:
         run: |
           cd ts && npm ci --include=dev --no-fund --no-audit
           scripts/vendor.sh
+      - name: Download Dafny
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(sed -n 's/^DAFNY_VERSION := //p' Makefile)
+          mkdir -p ~/.local/share/dafny/$v && cd ~/.local/share/dafny/$v
+          gh release download "v$v" -R dafny-lang/dafny -p "dafny-$v-x64-ubuntu-22.04.zip"
+          unzip -q dafny-*.zip
       # Installs Lean, fetches Mathlib's build cache, caches .lake, and runs
       # `lake build`: this is the step that checks the proofs.
       - name: Proofs

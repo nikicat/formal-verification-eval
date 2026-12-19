@@ -36,12 +36,14 @@ prove_correct contains by
 
 prove_correct insertRange by
   velvet_vcgen [insertRange] with (expose_names; try finish)
+  -- `within lo hi x` is `lo <= x < hi` (a function only so Dafny has a trigger).
+  all_goals (try simp only [Pure.within, decide_eq_true_eq] at invariant_6)
   -- The merge loop. Range j is taken in only if it starts at or before b;
   -- it ends at or after a (it comes from i on), so it overlaps or touches
   -- what is merged so far. When j > i, range j starts after every range
   -- before it, so it can only raise hi, not lower lo.
   all_goals try (
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at h_loop
+    try simp only [Bool.and_eq_true, decide_eq_true_eq] at h_loop
     obtain ⟨hj, hjb⟩ := h_loop
     have hv := ((valid_iff s).mp require_1).1
     have hlt := valid_hi_lt_lo s require_1
@@ -83,13 +85,17 @@ prove_correct insertRange by
        · have := invariant_5 k hk1 hk; omega
        · omega)
     -- invariant_6: [lo, hi) has no gap.
-    | (intro x hx1 hx2
+    | (intro x hx
+       simp only [Pure.within, decide_eq_true_eq] at hx
+       obtain ⟨hx1, hx2⟩ := hx
        by_cases hin : lo ≤ x ∧ x < hi
-       · rcases invariant_6 x hin.1 hin.2 with h | ⟨k, hk1, hk2, hk3⟩
+       · rcases invariant_6 x hin with h | ⟨k, hk1, hk2, hk3⟩
          · exact Or.inl h
          · exact Or.inr ⟨k, hk1, by omega, hk3⟩
        · exact Or.inr ⟨j, invariant_1, by omega, by omega, by omega⟩))
   -- After the loop: the result is s[..i], then [lo, hi), then s[j..].
+  -- On entry, [lo, hi) is [a, b).
+  all_goals try (intro x hx; simp only [Pure.within, decide_eq_true_eq] at hx; exact Or.inl hx)
   all_goals (
     have hv := (valid_iff s).mp require_1
     have hlt := valid_hi_lt_lo s require_1
@@ -166,7 +172,7 @@ prove_correct insertRange by
          rw [hget k hk] at h1 h2
          split_ifs at h1 h2 with c1 c2
          · exact Or.inl ⟨k, by omega, h1, h2⟩
-         · rcases invariant_6 x h1 h2 with h | ⟨m, hm1, hm2, hm3⟩
+         · rcases invariant_6 x ⟨h1, h2⟩ with h | ⟨m, hm1, hm2, hm3⟩
            · exact Or.inr h
            · exact Or.inl ⟨m, by omega, hm3⟩
          · exact Or.inl ⟨_, by omega, h1, h2⟩

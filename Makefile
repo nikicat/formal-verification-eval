@@ -27,7 +27,7 @@
 #
 # TypeScript, ts/ (see README, "TypeScript"):
 #   make ts-setup  fetch LemmaScript and Velvet (pinned), npm packages, Mathlib's cache
-#   make ts        tests, type check, the LemmaScript proof (Lean), the tla-ts model
+#   make ts        tests, type check, the LemmaScript proofs (Lean, Dafny), the tla-ts model
 #   make ts-demo   ts/demo, the planted interval-set bug: expected to fail
 
 # For CI:
@@ -169,11 +169,16 @@ gobra-demo-check:
 # which are all there is.
 TS_LAKE := cd ts && lake
 TS_NPX := cd ts && npx --no-install
+DAFNY_VERSION := 4.11.0
+DAFNY_DIR ?= $(HOME)/.local/share/dafny/$(DAFNY_VERSION)/dafny
+TS_DAFNY := cd ts && PATH="$(DAFNY_DIR):$$PATH" npx --no-install lsc check --backend=dafny
 
 ts-setup:
 	ts/scripts/vendor.sh
 	cd ts && npm ci --include=dev --no-fund --no-audit
 	$(TS_LAKE) exe cache get
+	test -x $(DAFNY_DIR)/dafny || { mkdir -p $(DAFNY_DIR)/.. && cd $(DAFNY_DIR)/.. && \
+	  gh release download v$(DAFNY_VERSION) -R dafny-lang/dafny -p '*x64-ubuntu-22.04.zip' && unzip -q dafny-*.zip; }
 
 # lsc regenerates the Lean of src/ and demo/; it must match what is committed.
 ts:
@@ -181,12 +186,15 @@ ts:
 	$(TS_NPX) tsc --noEmit -p .
 	$(TS_NPX) lsc gen --backend=lean src/intervalSet.ts
 	$(TS_NPX) lsc gen --backend=lean demo/intervalSet.ts
+	$(TS_NPX) lsc gen --backend=dafny src/intervalSet.ts
+	$(TS_NPX) lsc gen --backend=dafny demo/intervalSet.ts
 	@git diff --exit-code -- ts/src ts/demo || \
-	  { echo "ts: generated Lean is stale; run 'make ts' and commit" >&2; exit 1; }
+	  { echo "ts: generated Lean or Dafny is stale; run 'make ts' and commit" >&2; exit 1; }
 	$(TS_LAKE) build
 	@$(TS_LAKE) env lean Axioms.lean | tee /dev/stderr | \
 	  (! grep -q sorryAx) || \
 	  { echo "ts: a proof depends on sorry" >&2; exit 1; }
+	$(TS_DAFNY) src/intervalSet.ts
 	$(TS_NPX) tla src/intervalSet.tla.ts
 
 # Expected to fail: tla-ts finds a two-step trace, and the proof of src/ does
@@ -194,6 +202,7 @@ ts:
 ts-demo:
 	-$(TS_NPX) tla demo/intervalSet.tla.ts 2>&1 | sed -n '/^Error/,/^[0-9]* states generated/p'
 	-$(TS_LAKE) build Demo 2>&1 | grep -A8 '^error: demo'
+	-$(TS_DAFNY) demo/intervalSet.ts 2>&1 | grep -A3 'Error:'
 	rm -f ts/demo/*_TTrace_*
 
 ts-demo-check:
@@ -201,3 +210,5 @@ ts-demo-check:
 	  echo "ts demo: tla-ts reports the bug"; s=$$?; rm -f ts/demo/*_TTrace_*; test $$s -eq 0
 	@n=$$($(TS_LAKE) build Demo 2>&1 | grep -c '^error: demo/demoIntervalSet.proof.lean'); \
 	  echo "ts demo: $$n Lean errors (expected at least 1)"; test "$$n" -ge 1
+	@n=$$($(TS_DAFNY) demo/intervalSet.ts 2>&1 | grep -c 'Error:'); \
+	  echo "ts demo: $$n Dafny errors (expected 1)"; test "$$n" -eq 1
