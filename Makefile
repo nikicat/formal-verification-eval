@@ -24,6 +24,11 @@
 #   make loom        every interleaving of spsc/, under loom's memory model
 #   make spsc-demo   the planted bugs, against loom, a stress test and Verus
 #   (make test runs its tests; make verus proves its transcription, verus/spsc.rs)
+#
+# TypeScript, ts/ (see README, "TypeScript"):
+#   make ts-setup  fetch LemmaScript and Velvet (pinned), npm packages, Mathlib's cache
+#   make ts        tests, type check, the LemmaScript proof (Lean), the tla-ts model
+#   make ts-demo   ts/demo, the planted interval-set bug: expected to fail
 
 # For CI:
 #   make check-fresh       the checked-in generated Lean matches the Rust code
@@ -31,6 +36,7 @@
 #   make verus-demo-check  the same, for Verus
 #   make gobra-demo-check  the same, for Gobra
 #   make loom-demo-check   loom still reports both planted bugs of spsc/
+#   make ts-demo-check     tla-ts and the Lean proof still reject ts/demo
 #   make check-trusted     no verifier escape hatches (trusted, assume, sorry…) in verified code
 
 export PATH := $(HOME)/.elan/bin:$(PATH)
@@ -38,7 +44,7 @@ LAKE := cd lean && lake
 
 .PHONY: all test extract verify demo check-fresh demo-check verus verus-demo verus-demo-check \
   gobra gobra-demo gobra-demo-check check-trusted pbt-demo plausible-demo go-pbt-demo \
-  loom loom-demo-check spsc-demo
+  loom loom-demo-check spsc-demo ts-setup ts ts-demo ts-demo-check
 
 all: test extract verify
 
@@ -158,3 +164,40 @@ GOBRA_DEMO_BUGS := 5
 gobra-demo-check:
 	@n=$$($(GOBRA) -p /work/demo 2>&1 | grep -c -P '$(GOBRA_ERRORS)'); \
 	  echo "gobra demo: $$n errors (expected $(GOBRA_DEMO_BUGS))"; test "$$n" -eq $(GOBRA_DEMO_BUGS)
+
+# TypeScript. NODE_ENV=production would make npm skip the dev dependencies,
+# which are all there is.
+TS_LAKE := cd ts && lake
+TS_NPX := cd ts && npx --no-install
+
+ts-setup:
+	ts/scripts/vendor.sh
+	cd ts && npm ci --include=dev --no-fund --no-audit
+	$(TS_LAKE) exe cache get
+
+# lsc regenerates the Lean of src/ and demo/; it must match what is committed.
+ts:
+	cd ts && npm test
+	$(TS_NPX) tsc --noEmit -p .
+	$(TS_NPX) lsc gen --backend=lean src/intervalSet.ts
+	$(TS_NPX) lsc gen --backend=lean demo/intervalSet.ts
+	@git diff --exit-code -- ts/src ts/demo || \
+	  { echo "ts: generated Lean is stale; run 'make ts' and commit" >&2; exit 1; }
+	$(TS_LAKE) build
+	@$(TS_LAKE) env lean Axioms.lean | tee /dev/stderr | \
+	  (! grep -q sorryAx) || \
+	  { echo "ts: a proof depends on sorry" >&2; exit 1; }
+	$(TS_NPX) tla src/intervalSet.tla.ts
+
+# Expected to fail: tla-ts finds a two-step trace, and the proof of src/ does
+# not go through on demo/.
+ts-demo:
+	-$(TS_NPX) tla demo/intervalSet.tla.ts 2>&1 | sed -n '/^Error/,/^[0-9]* states generated/p'
+	-$(TS_LAKE) build Demo 2>&1 | grep -A8 '^error: demo'
+	rm -f ts/demo/*_TTrace_*
+
+ts-demo-check:
+	@$(TS_NPX) tla demo/intervalSet.tla.ts 2>&1 | grep -q 'Invariant matchesBitmap is violated' && \
+	  echo "ts demo: tla-ts reports the bug"; s=$$?; rm -f ts/demo/*_TTrace_*; test $$s -eq 0
+	@n=$$($(TS_LAKE) build Demo 2>&1 | grep -c '^error: demo/demoIntervalSet.proof.lean'); \
+	  echo "ts demo: $$n Lean errors (expected at least 1)"; test "$$n" -ge 1
