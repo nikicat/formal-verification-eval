@@ -1,0 +1,13 @@
+{
+  "name": "fv-eval",
+  // the context is the repo, so that the image can check its pins against the repo's (Containerfile)
+  "build": { "dockerfile": "Containerfile", "context": ".." },
+  "remoteUser": "vscode",
+  "customizations": {
+    "vscode": {
+      "extensions": ["rust-lang.rust-analyzer", "leanprover.lean4", "golang.go"]
+    }
+  },
+  // the Gobra image the Makefile runs (GOBRA_IMAGE in the Containerfile)
+  "postCreateCommand": "podman build -q -t localhost/gobra .devcontainer/gobra"
+}
