@@ -42,6 +42,7 @@ Each has planted bugs that must keep failing in CI.
 | Effort to first green | ❌ high | ✅ low on simple code, 🟡 on invariants | ❌ high, mostly the tool | 🟡 Lean high, Dafny moderate | ✅ low | ✅ low, no annotations | ✅ lowest |
 | Cost of a change | 🟡 more rounds, but local | ✅ local, few runs | n/a: no `IntervalSet` proof to change | 🟡 `lsc regen` keeps the hand-written proof | ✅ none | ✅ none | ✅ none |
 | Drift from the shipped code | ✅ regenerated and diffed in CI | ✅ none when the shipped file is annotated; ❌ in transcriptions | ✅ none | ✅ regenerated and diffed in CI | ✅ runs the shipped code | ✅ runs the shipped code | ✅ runs the shipped code |
+| Spec drift (a spec weakened by an edit; measured) | ❌ caught 0 of 4: two only because a tactic broke | 🟡 1 of 4: the shared `is_lower_bound`, by its uniqueness check | ✅ 4 of 4: spec checks call the function and prove its answer | ❌ 0 of 3 | n/a: no spec | ❌ 0 of 1 | ❌ 0 of 2 |
 | Idiomatic code | 🟡 4 of 12 Rust idioms as written | ✅ 9 of 12 | 🟡 | 🟡 pdd-kit's stricter rules refused it | ✅ | ✅ | ✅ |
 | Deep math (modular, `ZMod`) | ✅ | 🟡 sliced for Z3 | 🟡 Barrett and Montgomery, every congruence a written-out multiplier; a false goal spins until a time limit | 🟡 Montgomery in `bigint`, Dafny: ~130 hand-written lines, each congruence a written-out multiplier | ❌ | ❌ | 🟡 finds bugs, proves nothing |
 | Concurrency, locks | ❌ single-threaded model | ✅ | ✅ | ❌ | ✅ | 🟡 steps split by hand | ❌ |
@@ -140,7 +141,7 @@ What this shows, and what else was seen:
 | **Generated model is stale** | Aeneas's `Funs.lean`, LemmaScript's `.def.lean` and `.dfy.gen` | CI regenerates and diffs against the checked-in copy (`make check-fresh`, `make ts`). |
 | **The tool's model of the library or the language** | Aeneas's `Vec::insert` is stricter than Rust's; vstd's `count` is too weak to use; LemmaScript's `number`, array reads and objects are not JavaScript's | Not caught by any check. Known only by reading the model, and recorded in EVALUATION.md. |
 | **Escape hatches** | `sorry`, `assume`, `external_body`, `trusted`, `{:axiom}`, … | `make check-trusted` rejects them in all verified code, in all languages. |
-| **Spec drift** | The spec no longer says what was meant | Partly: uniqueness theorems (the spec allows exactly one answer), and spec tests (right answers pass, known-bug answers fail). In the end, review. |
+| **Spec drift** | The spec no longer says what was meant | Measured with `scripts/spec-mutations.py` (18 weakenings across seven tools; see EVALUATION.md, "Spec drift, measured"). Caught only by a spec check that calls the function and proves its exact answer from the contract: Gobra's `specTestIsqrt` caught all four weakenings. Lean's and Verus's checks restate the formula, and caught none of `isqrt`'s three; a shared definition (`is_lower_bound`) is caught by its uniqueness check. Adding a precondition went unnoticed everywhere else, LemmaScript included. PBT properties and tla-ts invariants drift silently. |
 
 ## Applicability: which approach fits which code
 

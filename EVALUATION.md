@@ -1027,6 +1027,59 @@ The numbers in brackets are the median cases to the first failure.
   collecting its report from the worker process) took more: ~300 lines.
   Checking the fixed code in `go test` adds only a 24-line test file.
 
+## Spec drift, measured
+
+A spec drifts when an edit leaves it weaker than what was meant, and
+every check still passes. `scripts/spec-mutations.py` makes such edits
+one at a time, the way they happen: a conjunct dropped, a precondition
+added, a precondition nothing can meet, a shared definition loosened. It
+then runs that tool's checks as CI does (the proof, the spec checks, the
+demo check, or the tests) and records which ones notice. The full table
+is in `target/spec-mutations.md` after a run (about an hour for all
+tools, Gobra most of it).
+
+| Tool | Drop a conjunct (`isqrt`) | Add a precondition | Unsatisfiable precondition | Loosen `lower_bound`'s spec |
+|---|---|---|---|---|
+| Aeneas + Lean | 🟡 the proof breaks: a tactic assumed the spec's shape | ❌ nothing | ❌ nothing | 🟡 the proof breaks: an `rcases` pattern assumed the shape |
+| Verus | ❌ nothing | ❌ nothing | ❌ nothing | ✅ spec checks: the uniqueness lemma and the "PR #1's answer is rejected" check |
+| Gobra | ✅ spec check | ✅ spec check | ✅ spec check | ✅ spec check |
+| LemmaScript (Dafny) | ❌ nothing | ❌ nothing: `lsc regen` merges the new `requires` into the hand-written proof, which still verifies | ❌ nothing | not run |
+| proptest | ❌ nothing | n/a | n/a | not run |
+| fast-check | ❌ nothing | n/a | n/a | not run |
+| tla-ts | ❌ nothing | n/a | n/a | not run |
+
+- **What catches drift is a spec check that goes through the contract.**
+  Gobra's `specTestIsqrt` calls `Isqrt(131072)` and proves `r == 362` from
+  the contract alone, with the uniqueness lemma. Drop a conjunct and the
+  answer is no longer forced; add a precondition and the call no longer
+  meets it. Every weakening broke it.
+- **A spec check that restates the spec catches nothing.** The Lean and
+  Verus uniqueness theorems for `isqrt` are about the formula
+  `r² ≤ n < (r+1)²`, written out again, not about `isqrt`'s contract. They
+  keep passing whatever happens to the contract.
+- **A shared definition is protected by its checks.** `lower_bound`'s spec
+  is a named definition (`is_lower_bound`) that the contract and the spec
+  checks both use, so loosening it breaks the checks, in Verus as in
+  Gobra. The weakness is a spec written inline, in the contract alone.
+- **A proof that breaks is not a check.** Lean noticed two of the edits
+  only because a tactic (`rcases`, `simp`) expected the old shape; a
+  one-line change to the proof makes it pass again. A weaker spec is
+  easier to prove, so a robust proof would have noticed nothing.
+- **A precondition is the easiest drift to miss.** Adding one, even one
+  nothing can meet (`n < 0`), makes the proof easier and leaves the spec
+  checks of the formula untouched. Only Gobra's call-site check, which has
+  to meet the precondition, noticed.
+- **Properties drift the same way.** A PBT property or a tla-ts invariant
+  with a conjunct dropped still passed, and the demos still found their
+  planted `isqrt` bugs, which overflow or hang rather than return a wrong
+  answer.
+
+So the countermeasure is cheap: for each function, one spec check that
+*calls* it with a fixed input and proves the exact answer from the
+contract, as `go/sorted/spec_checks.go` does. Lean and Verus can do the
+same (a `theorem` that applies `isqrt.spec` to `131072`, an exec test
+function in Verus); this repo's checks of `isqrt` do not.
+
 ## Findings
 
 **1. The approach works.**
@@ -1097,8 +1150,10 @@ diffs it against the checked-in copy (Aeneas, `make check-fresh`). It is
 a problem for this repo's Verus copy of the three functions of
 `src/lib.rs` (`verus/lib.rs`): nothing checks that the two stay identical.
 `IntervalSet` shows the fix: annotate the shipped file, which `cargo` and
-Aeneas still build. What no tool catches is spec drift, a spec that no
-longer says what was meant; that takes review.
+Aeneas still build. Spec drift, a spec that no longer says what was
+meant, is caught only by a spec check that calls the function and proves
+its exact answer from the contract (see "Spec drift, measured": Gobra's
+checks caught every weakening, Lean's and Verus's of `isqrt` none).
 
 ## Recommendations
 
