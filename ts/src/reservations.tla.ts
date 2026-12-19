@@ -110,3 +110,6 @@ export const neverNegative = () => stock >= 0;
 
 /** Once no handler is running, the stock and the reservations add up to what there was. */
 export const conserved = () => !quiet() || stock + held.r1 + held.r2 === START;
+
+/** The model's state, for the conformance test (not an action or invariant). */
+export const snapshot = () => ({ stock, version, held: { ...held }, pc: [...pc], qty: [...qty], id: [...id] });

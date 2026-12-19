@@ -486,7 +486,10 @@ reservations. It is checked three ways:
 written too early, and a missing compensation. `node demo/reservations.ts`
 shows that the scheduler finds all three and an ordinary sequential test
 only the last. `ts/demo/reservations.*.tla.ts` are the model with the
-same bugs. See [EVALUATION.md](EVALUATION.md#async-typescript-shared-entities).
+same bugs. `reservations.conformance.ts` ties the model to the code: it
+runs the model in Node and the real handlers in lockstep, and fails when
+they disagree (`node demo/conformance.ts` shows it catching a bug planted
+on only one side). See [EVALUATION.md](EVALUATION.md#async-typescript-shared-entities).
 
 ## Property-based testing
 
@@ -579,6 +582,7 @@ ts/src/stock.ts                  its pure step, proved with LemmaScript (Dafny)
 ts/src/reservations.check.ts     the fast-check scheduler property, for the code and the demos
 ts/src/reservations.test.ts      runs it against the real code (node --test)
 ts/src/reservations.tla.ts       the tla-ts model: one step per await, three handlers
+ts/src/reservations.conformance.ts  runs that model and the code in lockstep: catches drift
 ts/demo/reservations.*.ts        the three planted bugs, in code and in the model
 ts/demo/                         the same, with the planted bug: expected to fail
 ts/Axioms.lean                   the axiom check run by `make ts`

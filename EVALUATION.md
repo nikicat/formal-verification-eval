@@ -570,7 +570,7 @@ Three tools were tried on it:
 | `noCompensation` | 20/20 runs, ~2 cases | 20/20 runs, ~3 cases | found, 5-state trace (one declined reserve), ~2 s |
 | Fixed code | passes | 2 000 cases pass in ~1.5 s | 21 267 distinct states, no violation, ~27 s |
 | What runs | the real code | the real code | a hand-written model of it |
-| Written for it | — | a 76-line property, shared by both | a 78-line model, and a copy per planted bug |
+| Written for it | — | a 76-line property, shared by both | a 78-line model, a copy per planted bug, and a ~130-line conformance check (below) |
 
 - **The scheduler is the loom of async TypeScript.** It runs the shipped
   code, needs no model, and shrinks a failure to a readable schedule. For
@@ -593,13 +593,32 @@ Three tools were tried on it:
 - **tla-ts is exhaustive, but only about the model.** It checks every
   order of every step of three handlers, so a pass is a guarantee within
   those bounds, which the scheduler cannot give. But the model is a
-  second copy of the logic, kept in step by hand. Nothing checks that
-  `reservations.tla.ts` still matches `reservations.ts`. Each planted bug
-  needed its own hand-made copy of the model, and planting a bug in the
-  code alone leaves the model green. This is the drift that the SPSC
-  transcription in Verus has. Tying the model to the code, by replaying
-  the model's traces against the real code under the scheduler, was not
-  tried.
+  second copy of the logic, kept in step by hand, like the SPSC
+  transcription in Verus. Each planted bug needed its own hand-made copy
+  of the model, and on its own, a bug planted in the code alone leaves the
+  model green.
+- **A conformance check ties the model to the code.** The model is plain
+  TypeScript, so `reservations.conformance.ts` runs it in Node as well:
+  a walk takes random enabled actions of the model and drives the real
+  handlers in lockstep. Each real store or payment call waits until the
+  model takes the matching step. After every action, the stock, its
+  version, the reservations, and the call each handler waits in must
+  agree. The map from model states to the calls they wait in is the one
+  more hand-written part: 11 entries.
+
+  | Bug planted in | `lostUpdate` | `reservationFirst` | `noCompensation` |
+  |---|---|---|---|
+  | the code only | differ, after ~20–50 walks | differ, at the first step | differ, after ~15 walks |
+  | the model only | differ, after ~75 walks | differ, at the first step | differ, after ~2 walks |
+  | both | agree | agree | agree |
+
+  1 000 walks of the fixed pair agree in ~1 s, run by `npm test`. The
+  last row is a check the demo did not have before: each hand-made buggy
+  model matches its buggy code. It costs ~130 lines, about as much as the
+  model. It checks that the two agree on the walks it tries, not on every
+  behaviour, so it is a test of the model, not a proof that it refines
+  the code. It also needed one change to the model: an exported
+  `snapshot()` of its state, which tla-ts ignores.
 - **Verification of the async code itself is out of reach for the tools
   here.** LemmaScript and tla-ts both stop at `await`. What can be proved
   is the pure core, which is easy to prove precisely because it holds no

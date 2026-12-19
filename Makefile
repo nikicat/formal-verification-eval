@@ -208,6 +208,7 @@ ts-demo:
 	-$(TS_LAKE) build Demo 2>&1 | grep -A8 '^error: demo'
 	-$(TS_DAFNY) demo/intervalSet.ts 2>&1 | grep -A3 'Error:'
 	-cd ts && node demo/reservations.ts
+	-cd ts && node demo/conformance.ts
 	-for b in $(TS_RESERVATION_BUGS); do echo "-- $$b"; \
 	  ($(TS_NPX) tla demo/reservations.$$b.tla.ts) 2>&1 | sed -n '/^Error/,/^[0-9]* states generated/p'; done
 	rm -f ts/demo/*_TTrace_*
@@ -221,6 +222,8 @@ ts-demo-check:
 	  echo "ts demo: $$n Dafny errors (expected 1)"; test "$$n" -eq 1
 	@cd ts && node demo/reservations.ts >/dev/null && \
 	  echo "ts demo: fast-check's scheduler finds every reservation bug"
+	@cd ts && node demo/conformance.ts >/dev/null && \
+	  echo "ts demo: the conformance check catches a bug planted in only the code or only the model"
 	@for b in $(TS_RESERVATION_BUGS); do \
 	  ($(TS_NPX) tla demo/reservations.$$b.tla.ts) 2>&1 | grep -q 'Invariant conserved is violated' || \
 	  { echo "ts demo: tla-ts misses $$b" >&2; rm -f ts/demo/*_TTrace_*; exit 1; }; done; \

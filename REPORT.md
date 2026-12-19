@@ -108,6 +108,12 @@ What this shows, and what else was seen:
   instantiate it on, and the last step failed with no hint why. The
   fix changed the *source*: a helper function that exists only for the
   solver. Gobra had a proof that passed in some runs and failed in others.
+- **A hand-written model can be tied to the code by a test.** The tla-ts
+  model of the async service runs in Node too, so a conformance test
+  walks it at random and drives the real handlers in lockstep, one store
+  call per model step. A bug planted in the code alone or in the model
+  alone was caught, within 1 to ~75 walks; it cost about as many lines
+  as the model.
 - **Generated models shift under the proof.** Aeneas names loops by
   position, so inserting a loop renumbers the rest, and the old theorem
   fails against different code, not with a missing name. The diff of the
@@ -127,7 +133,7 @@ What this shows, and what else was seen:
 
 | Kind of drift | Where it bites | What prevents it here |
 |---|---|---|
-| **Proof is about a copy of the code** | Verus's copy of the three functions (`verus/lib.rs`), Verus's SPSC transcription, the tla-ts model of the async reservation service, any hand-written TLA+ model | Nothing checks a transcription. Annotate the shipped file instead: `src/interval_set.rs` is one source that cargo, Verus and Aeneas all build. Not possible where the tool lacks a model, as for atomics with orderings. |
+| **Proof is about a copy of the code** | Verus's copy of the three functions (`verus/lib.rs`), Verus's SPSC transcription, the tla-ts model of the async reservation service, any hand-written TLA+ model | For the tla-ts model: a conformance test runs the model and the real code in lockstep on random walks, and caught a bug planted in either one alone. Otherwise nothing checks a transcription. Annotate the shipped file instead: `src/interval_set.rs` is one source that cargo, Verus and Aeneas all build. Not possible where the tool lacks a model, as for atomics with orderings. |
 | **Generated model is stale** | Aeneas's `Funs.lean`, LemmaScript's `.def.lean` and `.dfy.gen` | CI regenerates and diffs against the checked-in copy (`make check-fresh`, `make ts`). |
 | **The tool's model of the library or the language** | Aeneas's `Vec::insert` is stricter than Rust's; vstd's `count` is too weak to use; LemmaScript's `number`, array reads and objects are not JavaScript's | Not caught by any check. Known only by reading the model, and recorded in EVALUATION.md. |
 | **Escape hatches** | `sorry`, `assume`, `external_body`, `trusted`, `{:axiom}`, … | `make check-trusted` rejects them in all verified code, in all languages. |
