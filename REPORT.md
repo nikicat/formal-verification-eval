@@ -1,0 +1,229 @@
+# Formal verification across languages: what each approach is good for
+
+This report compares the verification approaches tried in this repository,
+across Rust, Go and TypeScript, with property-based testing (PBT) as the
+baseline. It looks at four things: what it costs to keep a proof alive
+as the code changes, how proofs and code drift apart, which kinds of code
+each approach applies to, and which classes of bug each one catches.
+
+Every claim below comes from code in this repository, which CI checks, and
+the detailed measurements are in [EVALUATION.md](EVALUATION.md). Where a
+claim goes beyond what was measured, it says so. As of December 2026.
+
+## The approaches
+
+| Family | Tools tried | How it works | Where the proof lives |
+|---|---|---|---|
+| **Proof over an extracted model** | Aeneas + Lean (Rust), LemmaScript → Lean (TypeScript) | The code is translated into a pure functional model; you prove theorems about the model in an interactive prover, step by step with tactics. | A separate Lean file, about generated code |
+| **Auto-active verification (SMT)** | Verus (Rust), Gobra (Go), LemmaScript → Dafny (TypeScript) | Contracts, loop invariants and hints are annotations on the code; an SMT solver (Z3) discharges the obligations. You add hints where it gets stuck. | On the code itself, or next to it |
+| **Bounded exhaustive exploration** | loom (Rust threads), tla-ts (TypeScript state machines) | Every interleaving, or every sequence of actions, within a bound you choose, against assertions or invariants. | A test or model file |
+| **Property-based testing: the baseline** | proptest, Plausible (Lean), rapid and Go's fuzzer | Random (or coverage-guided) inputs against executable properties. | A test file |
+
+The code they were tried on, from simple to hard:
+- three small functions: `isqrt`, `lower_bound`, `insert_sorted`;
+- `IntervalSet`, a type with invariants, in Rust, Go and TypeScript;
+- Barrett and Montgomery reduction (nonlinear and modular arithmetic);
+- a binary search tree that writes through `&mut`;
+- twelve idiomatic Rust snippets (iterator chains, `?`, closures);
+- a sorted collection behind a lock, and a lock-free SPSC ring buffer.
+
+Each has planted bugs that must keep failing in CI.
+
+## The verdict in one table
+
+✅ strong · 🟡 works, with a cost · ❌ weak or out of reach · — not tried
+
+| | Aeneas + Lean | Verus | Gobra | LemmaScript (Lean / Dafny) | loom | tla-ts | PBT |
+|---|---|---|---|---|---|---|---|
+| Guarantee | ✅ all inputs, kernel-checked | ✅ all inputs | ✅ all inputs (small functions only) | 🟡 all inputs, of an idealized model of JS | 🟡 all schedules within a bound | 🟡 all action sequences within a bound | ❌ sampled inputs |
+| Effort to first green | ❌ high | ✅ low on simple code, 🟡 on invariants | ❌ high, mostly the tool | 🟡 Lean high, Dafny moderate | ✅ low | ✅ low, no annotations | ✅ lowest |
+| Cost of a change | 🟡 more rounds, but local | ✅ local, few runs | — | 🟡 `lsc regen` keeps the hand-written proof | ✅ none | ✅ none | ✅ none |
+| Drift from the shipped code | ✅ regenerated and diffed in CI | ✅ none when the shipped file is annotated; ❌ in transcriptions | ✅ none | ✅ regenerated and diffed in CI | ✅ runs the shipped code | ✅ runs the shipped code | ✅ runs the shipped code |
+| Idiomatic code | 🟡 4 of 12 Rust idioms as written | ✅ 9 of 12 | 🟡 | 🟡 pdd-kit's stricter rules refused it | ✅ | ✅ | ✅ |
+| Deep math (modular, `ZMod`) | ✅ | 🟡 sliced for Z3 | — | — | ❌ | ❌ | 🟡 finds bugs, proves nothing |
+| Concurrency, locks | ❌ single-threaded model | ✅ | ✅ | ❌ | ✅ | 🟡 steps split by hand | ❌ |
+| Memory orderings | ❌ | ❌ cannot state them | ❌ (Go has none weaker) | ❌ | ✅ only one | ❌ | ❌ |
+| Trusted base | small: Lean kernel + translation + `std` models | Verus + Z3 + vstd | Gobra + Viper + Z3 | lsc + its JS model + Lean or Dafny/Z3 | loom's memory model | the TS→TLA+ translation, the TLC port | the generator |
+
+## Bug classes: who catches what
+
+The rows are the kinds of bug the planted bugs (and one unplanted one)
+represent. "Found" means the check failed on the buggy code. A proof
+"finds" a bug by failing at the false step, and that failure alone does
+not say "false" rather than "too hard"; a counterexample does.
+
+| Bug class (example here) | Provers (Lean, Verus, Gobra) | LemmaScript | loom | tla-ts | PBT |
+|---|---|---|---|---|---|
+| **Integer overflow** (`isqrt`: `mid * mid`; `hi - lo + 1` at `u32::MAX`, not planted) | ✅ all three, including the unplanted one | ❌ cannot be stated: `number` is a mathematical integer | — | ❌ default bounds are -3..3 | 🟡 `mid*mid` at once; `u32::MAX` only with edge values in the generator |
+| **Out-of-range index, underflow** (`lower_bound` on an empty slice) | ✅ | 🟡 Lean: only reads you `assert`; Dafny checks every read | — | ✅ JS semantics | ✅ within a few cases |
+| **Broken data-structure invariant** (`IntervalSet`: touching ranges not merged) | ✅ Lean, Verus; Gobra could not finish the proof at all | ✅ both backends | — | ✅ two-step trace | 🟡 a uniform generator misses it; small values (rapid, informed proptest) find it |
+| **Wrong for a rare domain value** (Montgomery: right for the NTT primes, wrong for `q = 3`) | ✅ | — | — | — | 🟡 the informed generator *missed* it, the uniform one found it |
+| **Nonlinear arithmetic** (Barrett: `m` rounded up) | ✅ (both needed the same human insight) | — | — | — | ✅ |
+| **Ownership, aliasing** (BST: a duplicate key goes right) | ✅ | — | — | — | 🟡 only when keys repeat |
+| **Race behind correct locks** (a writer slips between two locks) | ✅ Verus, Gobra; Aeneas cannot model threads | ❌ | — | — | ❌ a schedule, not an input; `go test -race` misses it too |
+| **Protocol ordering** (SPSC `EarlyTail`) | ✅ Verus, by ownership of a ghost token, in a transcription | ❌ | ✅ | 🟡 would need a hand-made step model | ❌ |
+| **Weak memory ordering** (SPSC `RelaxedTail`) | ❌ Verus's atomics are sequentially consistent | ❌ | ✅ **the only one** | ❌ | ❌; a stress test on x86 never sees it |
+| **Hang, non-termination** (`Isqrt(MaxUint32)` in Go wraps and loops) | ✅ found, as the overflow behind it; Verus and Lean also prove termination | — | — | — | 🟡 only with timeouts, and a hung goroutine cannot be stopped |
+| **Input outside the model** (`0.5`, `2**53`, `NaN` in TypeScript) | n/a | ❌ outside the model by design | — | 🟡 real semantics, if the bounds include them | 🟡 if the generator makes them (not yet measured: task Tqv6zk) |
+| **Wrong spec** (the spec does not say what was meant) | ❌ no tool catches it | ❌ | ❌ | ❌ | 🟡 a second, independent statement of intent |
+
+Two things only the provers report, which can be a cost or a feature:
+- **Non-behavioural defects.** In Go, `LowerBound` on an empty slice sets
+  `hi` to −1 and still returns the right answer. Gobra rejects it; no test
+  can see it. In Rust the same line panics, so there it is a real bug.
+- **Correct code that a proof rejects.** An SPSC consumer that frees its
+  slot before reading it is safe, because that slot is never reachable by
+  the producer. loom passes it; Verus rejects it, because the protocol it
+  is proved against is stricter than needed.
+
+## Maintenance: what a change costs
+
+`IntervalSet` gained `remove_range` after its proofs were done. The change
+was made as it would be without proofs: a shared helper (`splice`) was
+generalized.
+
+| | Aeneas + Lean | Verus |
+|---|---|---|
+| Existing proofs that broke | only where they used `splice`'s spec | the same |
+| Repair | ~175 lines, 2 build rounds | ~130 lines, 2 runs |
+| New proof | ~240 lines, ~14 rounds | ~140 lines, 3 runs |
+| Code reshaped for the tool | yes, a helper split out | no |
+
+What this shows, and what else was seen:
+- **Breakage is local in both.** A change to a helper costs a re-proof of
+  the helper's lemmas, not of its callers: everything about the merge
+  loop stood.
+- **SMT absorbs the arithmetic; interactive proofs spell it out.** Lean
+  needed many more rounds for the same structure: each case of "which part
+  of the list an index falls in" is written by hand.
+- **SMT proofs are brittle in their own way.** In Verus, one large function
+  hit Z3's resource limit and had to be split, and an unrelated change
+  can time one out. In Dafny, one invariant had no term Z3 could
+  instantiate it on, and the last step failed with no hint why. The
+  fix changed the *source*: a helper function that exists only for the
+  solver. Gobra had a proof that passed in some runs and failed in others.
+- **Generated models shift under the proof.** Aeneas names loops by
+  position, so inserting a loop renumbers the rest, and the old theorem
+  fails against different code, not with a missing name. The diff of the
+  generated file is the only warning.
+- **Tool upgrades break proofs.** Verus changed its `&mut` syntax once;
+  LemmaScript's generated Lean differs between releases, and twice did not
+  compile at all; pdd-kit pins older versions of everything. Gobra v26.09
+  had 8+ problems: crashes, a solver regression, a docs mismatch. Pin
+  every version and run the proofs in CI.
+- **Bounded checks and PBT cost nothing to keep.** They run the shipped
+  code, so a change can only make them fail, never make them stale.
+  The bounds and generators do need review when the domain changes. The
+  Montgomery miss shows that a generator tuned to today's inputs hides
+  tomorrow's bug.
+
+## Drift: how proofs and code come apart
+
+| Kind of drift | Where it bites | What prevents it here |
+|---|---|---|
+| **Proof is about a copy of the code** | Verus's copy of the three functions (`verus/lib.rs`), Verus's SPSC transcription, any hand-written TLA+ model | Nothing checks a transcription. Annotate the shipped file instead: `src/interval_set.rs` is one source that cargo, Verus and Aeneas all build. Not possible where the tool lacks a model, as for atomics with orderings. |
+| **Generated model is stale** | Aeneas's `Funs.lean`, LemmaScript's `.def.lean` and `.dfy.gen` | CI regenerates and diffs against the checked-in copy (`make check-fresh`, `make ts`). |
+| **The tool's model of the library or the language** | Aeneas's `Vec::insert` is stricter than Rust's; vstd's `count` is too weak to use; LemmaScript's `number`, array reads and objects are not JavaScript's | Not caught by any check. Known only by reading the model, and recorded in EVALUATION.md. |
+| **Escape hatches** | `sorry`, `assume`, `external_body`, `trusted`, `{:axiom}`, … | `make check-trusted` rejects them in all verified code, in all languages. |
+| **Spec drift** | The spec no longer says what was meant | Partly: uniqueness theorems (the spec allows exactly one answer), and spec tests (right answers pass, known-bug answers fail). In the end, review. |
+
+## Applicability: which approach fits which code
+
+| Kind of code | Best fit here | Notes |
+|---|---|---|
+| Small pure functions, loops over arrays | Verus; LemmaScript → Dafny | SMT closes most of it with no hints; a quarter of Lean's proof text. |
+| Data structures with invariants | Verus or Lean, about equal | Witnesses, triggers and case splits make SMT proofs as long as Lean's (~400 lines each for `IntervalSet`). |
+| Number theory, modular arithmetic | Aeneas + Lean | Lean works in `ZMod` and proves the Newton step as one ring identity; Verus needed slices small enough for bit-blasting. |
+| Nonlinear inequalities | Either | Same human insight, similar effort. |
+| Code that writes through `&mut` | Aeneas + Lean | The translation turns borrows into values: the idiomatic loop was proved as written. Verus needed loop isolation off. |
+| Idiomatic Rust, iterator chains | Verus | 9 of 12 idioms as written, against 4 of 12 for Aeneas, which has no model of most of `Iterator`. |
+| Generic code over `T: Ord` | Lean | Mathlib's order theory carries over; Verus needed the order laws proved first. |
+| Shared state behind locks | Verus, Gobra | Both reject the race that `go test -race` and tests miss. |
+| Lock-free code, memory orderings | loom | No verifier tried here can state a memory ordering. loom is exhaustive, but only for the scenario it is given. |
+| State machines, reducers, protocols in TypeScript | tla-ts | No annotations, runs the real code, gives a minimal trace. Bounds are small by default. |
+| TypeScript that must be correct for all inputs | LemmaScript, with care | Contracts sit in the TypeScript, but the proof is about integers and plain objects; guard the inputs at run time. |
+| Go beyond small functions | Nothing tried was good enough | Gobra could not verify a slice of structs with invariants; rapid was the only working check of `IntervalSet` in Go. |
+
+**Out of reach for every approach tried here** (not measured, from the
+tools' documented limits): I/O, FFI and `unsafe` beyond what a tool
+models; floating point; timing and performance; UI behaviour; anything
+whose correctness is not a property of the code alone.
+
+## By language
+
+- **Rust** has the most options, and the clearest split:
+  - **Verus** for most code. It is fast, the proofs sit on the shipped
+    file, it handles locks, and it accepts idiomatic Rust.
+  - **Aeneas + Lean** for deep properties. Its trusted base is small and
+    it can use Mathlib, but it covers sequential, safe Rust only.
+  - **loom** for anything lock-free.
+  - **proptest** first, always.
+- **Go** has one verifier, and it is the weakest link. Gobra works on
+  small functions with workarounds, and failed on the data structure. For
+  Go, rapid properties (plus the race detector) are the realistic level
+  today.
+- **TypeScript** has young tools with real promise:
+  - **tla-ts** is the cheapest exhaustive check for stateful logic.
+  - **LemmaScript** gives two proof routes from one annotated file, but
+    proves an idealized JavaScript. With Dafny, its proof was a quarter
+    the length of its Lean proof.
+  - **pdd-kit** adds checks that close the model gaps, but refuses
+    idiomatic code, and it is heavy to run.
+
+## PBT as the baseline
+
+| | PBT | Formal verification |
+|---|---|---|
+| Bugs found here | 7 of 8 with the best generator per tool; no single generator found all 8 | 8 of 8, the unplanted overflow included |
+| Cost | ~100 lines and an hour per language, with the specs already written | hundreds of lines and days per data structure |
+| Speed | milliseconds to the first failure | seconds to minutes per check |
+| Knowledge needed | where the bugs are likely to be, to write the generator | none about the bug; a lot about the tool |
+| Output | a minimal counterexample | a failing proof step (not always "false" rather than "too hard") |
+| Concurrency | out of reach (a schedule, not an input) | locks: yes; memory orderings: loom only |
+
+- **PBT is the right first step everywhere.** It found most bugs in the
+  first ~20 cases, its counterexamples point at the same line as a
+  failing proof goal, and it keeps working as the code changes.
+- **Formal verification pays where PBT is blind:**
+  - bugs that need a rare input nobody thought to generate (Montgomery's
+    `q = 3`, the unplanted `u32::MAX` overflow);
+  - races behind locks;
+  - protocol orderings;
+  - guarantees for *every* input: security boundaries, arithmetic at the
+    edges, invariants that a whole system relies on.
+- **Writing the spec is the shared cost.** PBT needs the spec in
+  executable form, so the properties were restated from the proofs' specs
+  in every language. Once the spec exists, PBT is nearly free and a proof
+  is the expensive part.
+
+## Recommendations
+
+1. **Start with PBT, with two generators**: a uniform one and one with
+   small values and edge values. It is cheap, and it finds most bugs.
+2. **Add a bounded exhaustive check for anything with state or threads**:
+   loom for Rust threads, tla-ts for TypeScript state machines.
+3. **Verify where a missed bug is expensive**, choosing by the kind of
+   code, as in the applicability table:
+   - SMT tools (Verus, Dafny) for code and invariants;
+   - Lean for mathematics and for the smallest trusted base.
+4. **Put the proof on the shipped code.** Annotate the shipped file, or
+   regenerate the model in CI and diff it. Never maintain a transcription
+   unless no tool models the real code, and then say so.
+5. **Keep three checks in CI**, whatever the tool:
+   - no escape hatches;
+   - pinned tool versions;
+   - spec tests, so that the spec rejects the known-bad answers.
+6. **Write down what the model leaves out**, such as JavaScript's numbers,
+   memory orderings, or a library model stricter than the library. That
+   is where the bugs that a green proof cannot see will be.
+
+## Caveats
+
+- **The sample is small.** It is a handful of functions and data
+  structures, with all proofs written by one agent, using the existing
+  proofs as patterns. The ratios between tools are indicative; the
+  absolute times are not those of a person new to the tools.
+- **PBT's generators were written knowing where the bugs are**, which is a
+  best case for PBT.
+- **The versions are pinned and dated.** Gobra's problems are those of
+  v26.09, and LemmaScript and tla-ts are pre-1.0 and change fast.

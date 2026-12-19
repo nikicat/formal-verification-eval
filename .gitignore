@@ -1,2 +1,3 @@
 target/
 /lean/.lake
+node_modules/

@@ -10,7 +10,7 @@ package demo
 import (
 	"sync"
 
-	"github.com/nikicat/rust-lean-playground/go/sorted"
+	"github.com/nikicat/formal-verification-eval/go/sorted"
 )
 
 // Isqrt, as first written.

@@ -4,8 +4,8 @@ import (
 	"flag"
 	"testing"
 
-	"github.com/nikicat/rust-lean-playground/go/intervalset"
-	"github.com/nikicat/rust-lean-playground/go/sorted"
+	"github.com/nikicat/formal-verification-eval/go/intervalset"
+	"github.com/nikicat/formal-verification-eval/go/sorted"
 	"pgregory.net/rapid"
 )
 

@@ -1,4 +1,4 @@
-module github.com/nikicat/rust-lean-playground/go
+module github.com/nikicat/formal-verification-eval/go
 
 go 1.27
 

@@ -9,7 +9,7 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/nikicat/rust-lean-playground/go/demo"
+	"github.com/nikicat/formal-verification-eval/go/demo"
 )
 
 func main() {

@@ -417,8 +417,10 @@ contracts name and the tests run. Three tools check this one file:
   in `//@` comments; `lsc gen --backend=lean` translates the file into a
   Lean method for Velvet 2, which generates the proof obligations; the
   rest is proved by hand in Lean, with Mathlib (`intervalSet.spec.lean`,
-  `intervalSet.proof.lean`). LemmaScript also has a Dafny backend, not
-  tried here.
+  `intervalSet.proof.lean`). Its Dafny backend translates the same file
+  into Dafny, which Z3 checks; there the proof is hand-written additions
+  to the generated `intervalSet.dfy`, which `lsc regen` keeps when the
+  TypeScript changes.
 - **[pdd-kit](https://github.com/githubnext/pdd-kit)** (Microsoft Research
   and GitHub Next): skills for a coding agent that plan a spec with you,
   then prove the code with Verus, LemmaScript, Pulse or a TLA+ model. Its
@@ -432,14 +434,31 @@ contracts name and the tests run. Three tools check this one file:
   array of booleans after every sequence of `insert(a, b)` with bounds in
   0..6.
 
-| | LemmaScript (Lean) | pdd-kit | tla-ts |
-|---|---|---|---|
-| Result | proved: `valid` is kept, `insertRange` adds exactly `[a, b)`, `contains` is exactly membership | **refused** the unit, so it would stay "a trusted boundary with tests" | no violation in any of the 64 reachable sets |
-| What it covers | integer bounds, any number of ranges, in LemmaScript's model of JavaScript (below) | — | bounds 0..6, every order of inserts, real JavaScript semantics |
-| Hand-written | 25 `//@` lines in the TypeScript; ~100 lines of Lean lemmas and ~165 of proof | — | an 18-line model, no proof |
-| Check time | ~20 s from clean with Mathlib cached, ~2 s after a change | ~10 s for its report | ~4 s |
-| Planted bug (a range touching on the right is not merged) | found: the proof breaks where it must show the next range starts after `b` | — | found: a two-step trace, `insert(1,2)` then `insert(0,1)` |
-| Trusted | `lsc`'s translation and its model of JavaScript, Velvet's VC generator, the Lean kernel | as LemmaScript, minus what its checks exclude | the TypeScript → TLA+ translation, the TLC port, the bounds |
+| | LemmaScript (Lean) | LemmaScript (Dafny) | pdd-kit | tla-ts |
+|---|---|---|---|---|
+| Result | proved: `valid` is kept, `insertRange` adds exactly `[a, b)`, `contains` is exactly membership | proved: the same contracts | **refused** the unit, so it would stay "a trusted boundary with tests" | no violation in any of the 64 reachable sets |
+| What it covers | integer bounds, any number of ranges, in LemmaScript's model of JavaScript (below) | the same; Dafny also checks every array read is in range | — | bounds 0..6, every order of inserts, real JavaScript semantics |
+| Hand-written | 25 `//@` lines in the TypeScript; ~100 lines of Lean lemmas and ~165 of proof | the same `//@` lines, a 3-line helper (below), ~67 lines of Dafny: 5 short lemmas and the membership witnesses | — | an 18-line model, no proof |
+| Check time | ~20 s from clean with Mathlib cached, ~2 s after a change | ~3 s | ~10 s for its report | ~4 s |
+| Planted bug (a range touching on the right is not merged) | found: the proof breaks where it must show the next range starts after `b` | found: one error, at the same step (`ValidFromIntro`'s precondition) | — | found: a two-step trace, `insert(1,2)` then `insert(0,1)` |
+| Trusted | `lsc`'s translation and its model of JavaScript, Velvet's VC generator, the Lean kernel | `lsc`'s translation and model, Dafny, Boogie and Z3 | as LemmaScript, minus what its checks exclude | the TypeScript → TLA+ translation, the TLC port, the bounds |
+
+- **Dafny cost a quarter of the Lean proof.** Without help, Dafny 4.11
+  proved 6 of the 13 obligations, all the array-bounds checks included.
+  Five lemmas turn the recursive `valid` and `mem` into index form (each
+  a one-line induction), and with them Z3 closed every loop invariant on
+  its own. The rest was witnesses for the membership postcondition: for
+  each direction, which range holds `x`. About an hour, against a day for
+  the Lean proof, which needed every arithmetic step spelled out. This is
+  the Verus pattern again: an SMT solver is cheap on loops over sorted
+  arrays, and the proof stays readable. It is also the same weakness. One
+  invariant, `forall x :: lo <= x < hi ==> ...`, has no term for Z3 to
+  instantiate it on (a *trigger*), so Dafny warned and the last step
+  failed with no hint why. The fix changed the TypeScript: the invariant
+  now calls `within(lo, hi, x)`, a 3-line function that exists only for
+  the solver, and the Lean proof had to unfold it in two places.
+  Running both backends on one file means writing contracts that suit
+  both.
 
 - **LemmaScript's Lean model is not JavaScript.** Its documentation says
   so, and the proof inherits three gaps:

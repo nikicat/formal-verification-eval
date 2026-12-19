@@ -1,4 +1,4 @@
-# rust-lean-playground
+# formal-verification-eval
 
 A small, end-to-end example of verifying Rust code in Lean 4 with
 [Aeneas](https://github.com/AeneasVerif/aeneas), and of how a proof attempt
@@ -21,7 +21,8 @@ comparison: see [Aeneas vs Verus](#aeneas-vs-verus). And in Go, with
 [Gobra](https://github.com/viperproject/gobra): see [Go: Gobra](#go-gobra).
 The interval set is also checked in TypeScript, with LemmaScript and
 tla-ts: see [TypeScript](#typescript). The verdict on all of them is in
-[EVALUATION.md](EVALUATION.md).
+[EVALUATION.md](EVALUATION.md), and [REPORT.md](REPORT.md) compares the
+approaches across languages, with property-based testing as the baseline.
 
 ## The pipeline
 
@@ -454,14 +455,17 @@ in TypeScript, checked by two tools:
   --backend=lean` writes `intervalSet.types.lean` and
   `intervalSet.def.lean` (generated: do not edit); the lemmas
   (`intervalSet.spec.lean`) and the proof (`intervalSet.proof.lean`) are
-  hand-written Lean, on Velvet 2 and Mathlib.
+  hand-written Lean, on Velvet 2 and Mathlib. `lsc gen --backend=dafny`
+  writes `intervalSet.dfy.gen`; `intervalSet.dfy` is the same with the
+  hand-written Dafny proof added (`lsc regen` merges a new `.gen` into it),
+  checked by Dafny 4.11.
 - **[tla-ts](https://github.com/aidenybai/tla-ts)**:
   `intervalSet.tla.ts` imports the real code and model-checks every
   sequence of inserts with bounds in 0..6 against an array of booleans.
 
 `ts/demo/` is a copy with the bug of `demo/src/interval_set.rs`: tla-ts
 finds it in two steps, and the proof of `src/` breaks on it at the same
-fact as in Lean and Verus. `make ts` and `make ts-demo` run them. pdd-kit's
+fact as in Lean and Verus, in both backends. `make ts` and `make ts-demo` run them. pdd-kit's
 own checks refuse the file; see [EVALUATION.md](EVALUATION.md).
 
 ## Property-based testing
@@ -546,6 +550,8 @@ ts/src/intervalSet.ts            the interval set in TypeScript, with LemmaScrip
 ts/src/intervalSet.{types,def}.lean  generated from it by lsc: do not edit
 ts/src/intervalSet.spec.lean     the Lean lemmas the proof uses
 ts/src/intervalSet.proof.lean    the Lean proof of the contracts
+ts/src/intervalSet.dfy.gen       generated from it by lsc for Dafny: do not edit
+ts/src/intervalSet.dfy           the same, with the hand-written Dafny proof
 ts/src/intervalSet.tla.ts        the tla-ts model: every sequence of inserts, against a bitmap
 ts/src/intervalSet.test.ts       its unit tests (node --test)
 ts/demo/                         the same, with the planted bug: expected to fail
@@ -612,7 +618,8 @@ runs its container image, pinned by digest, and Go for the tests.
 
 TypeScript needs Node 26 and elan. `make ts-setup` fetches LemmaScript and
 Velvet at pinned commits into `ts/.vendor/`, the npm packages, and
-Mathlib's cache for `ts/` (its own Lean version, v4.35.0); then `make ts`.
+Mathlib's cache for `ts/` (its own Lean version, v4.35.0), and Dafny's
+release build into `~/.local/share/dafny/` (needs `gh`); then `make ts`.
 
 ## CI
 
@@ -641,8 +648,9 @@ Mathlib's cache for `ts/` (its own Lean version, v4.35.0); then `make ts`.
     (the buggy crate still fails with its eight errors).
 
 - **TypeScript (LemmaScript, tla-ts)**: the npm packages and
-  `ts/scripts/vendor.sh`, then `lean-action` on `ts/`, `make ts` (tests,
-  type check, the generated Lean is fresh, no `sorry`, the tla-ts model)
+  `ts/scripts/vendor.sh` and Dafny, then `lean-action` on `ts/`, `make ts`
+  (tests, type check, the generated Lean and Dafny are fresh, no `sorry`,
+  the Dafny proof, the tla-ts model)
   and `make ts-demo-check`.
 
 To bump Aeneas, pick a commit that has a
