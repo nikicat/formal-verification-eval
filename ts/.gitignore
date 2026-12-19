@@ -1,0 +1,4 @@
+.vendor/
+.lake/
+node_modules/
+*_TTrace_*

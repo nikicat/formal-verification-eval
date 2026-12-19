@@ -1,0 +1,99 @@
+//@ lean-module demoIntervalSet
+/**
+ * A copy of `../src/intervalSet.ts` with the bug of `../../demo/src/interval_set.rs`
+ * planted: the merge loop takes in only the ranges that overlap `[a, b)`,
+ * not one that starts right where it ends (`lo === b`). Inserting `[5, 10)`
+ * then `[0, 5)` keeps `[0, 5)` and `[5, 10)` side by side, which breaks
+ * the invariant, and `contains(5)` is then false.
+ *
+ * `intervalSet.tla.ts` here finds it; the Lean proof of `../src`, copied
+ * to `demoIntervalSet.proof.lean`, fails on it.
+ */
+
+export type Range = { lo: number; hi: number };
+
+/** An index into the ranges (a natural number to LemmaScript). */
+//@ type nat
+export type Index = number;
+
+/** The ranges from index `i` on are non-empty and each ends before the next starts. */
+export function validFrom(s: Range[], i: number): boolean {
+  //@ type i nat
+  //@ decreases s.length - i
+  if (i >= s.length) return true;
+  if (!(s[i].lo < s[i].hi)) return false;
+  if (i + 1 < s.length && !(s[i].hi < s[i + 1].lo)) return false;
+  return validFrom(s, i + 1);
+}
+
+export function valid(s: Range[]): boolean {
+  return validFrom(s, 0);
+}
+
+/** `x` is in one of the ranges from index `i` on. */
+export function memFrom(s: Range[], i: number, x: number): boolean {
+  //@ type i nat
+  //@ decreases s.length - i
+  if (i >= s.length) return false;
+  if (s[i].lo <= x && x < s[i].hi) return true;
+  return memFrom(s, i + 1, x);
+}
+
+export function mem(s: Range[], x: number): boolean {
+  return memFrom(s, 0, x);
+}
+
+/** The index of the first range with `hi >= x`, or `s.length`: a binary search. */
+export function firstEndingAtOrAfter(s: Range[], x: number): Index {
+  //@ requires valid(s)
+  //@ ensures 0 <= \result && \result <= s.length
+  //@ ensures forall(k: nat, 0 <= k && k < \result ==> s[k].hi < x)
+  //@ ensures forall(k: nat, \result <= k && k < s.length ==> x <= s[k].hi)
+  let lo: Index = 0;
+  let hi: Index = s.length;
+  while (lo < hi) {
+    //@ invariant 0 <= lo && lo <= hi && hi <= s.length
+    //@ invariant forall(k: nat, 0 <= k && k < lo ==> s[k].hi < x)
+    //@ invariant forall(k: nat, hi <= k && k < s.length ==> x <= s[k].hi)
+    //@ decreases hi - lo
+    const mid: Index = Math.floor((lo + hi) / 2);
+    if (s[mid].hi < x) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  return lo;
+}
+
+/** Whether `x` is in the set. */
+export function contains(s: Range[], x: number): boolean {
+  //@ requires valid(s)
+  //@ ensures \result === mem(s, x)
+  const i: Index = firstEndingAtOrAfter(s, x);
+  return i < s.length && s[i].lo <= x && x < s[i].hi;
+}
+
+/** Adds every value of `[a, b)`: merges it with every range it overlaps or touches. */
+export function insertRange(s: Range[], a: number, b: number): Range[] {
+  //@ requires valid(s)
+  //@ ensures valid(\result)
+  //@ ensures forall(x, mem(\result, x) <==> (mem(s, x) || (a <= x && x < b)))
+  if (a >= b) return s;
+  const i: Index = firstEndingAtOrAfter(s, a);
+  let lo = a;
+  let hi = b;
+  let j: Index = i;
+  while (j < s.length && s[j].lo < b) { // BUG: should be `<= b`
+    //@ invariant i <= j && j <= s.length
+    //@ invariant j === i ==> lo === a && hi === b
+    //@ invariant i < j ==> lo === Math.min(a, s[i].lo) && hi === Math.max(b, s[j - 1].hi)
+    //@ invariant forall(k: nat, i <= k && k < j ==> lo <= s[k].lo && s[k].hi <= hi)
+    //@ invariant forall(x, lo <= x && x < hi ==> (a <= x && x < b) || exists(k: nat, i <= k && k < j && s[k].lo <= x && x < s[k].hi))
+    //@ decreases s.length - j
+    if (s[j].lo < lo) lo = s[j].lo;
+    if (s[j].hi > hi) hi = s[j].hi;
+    j++;
+  }
+  return [...s.slice(0, i), { lo, hi }, ...s.slice(j)];
+}

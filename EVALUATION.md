@@ -8,6 +8,9 @@ Three verification toolchains, applied to the same code:
   behind a lock.
 - **A type with invariants:** `IntervalSet`, a set of `u32` stored as
   sorted, disjoint, non-touching ranges (see below).
+- **TypeScript:** the interval set again, proved with LemmaScript's Lean
+  backend (the TypeScript backend of pdd-kit) and model-checked with
+  tla-ts (see below).
 - **Checks:** every toolchain runs in CI, and each has a demo with the
   original bugs that must keep failing.
 
@@ -21,6 +24,9 @@ as of December 2026.
 | [Aeneas](https://github.com/AeneasVerif/aeneas) + Lean 4 | Rust | Charon extracts the Rust; Aeneas translates it into pure Lean functions; you prove the specs in Lean with tactics. | Aeneas `b89ab1e` (nightly release), Lean v4.36.0 |
 | [Verus](https://github.com/verus-lang/verus) | Rust | Specs, invariants and proof hints are annotations on the Rust code (inside `verus! {}`); Z3 proves them. | 0.2026.12.13 |
 | [Gobra](https://github.com/viperproject/gobra) | Go | Specs are Go comments (`// @ …`); Gobra encodes them into Viper; Z3 (via Silicon) or Boogie (via Carbon) proves them. | v26.09, Carbon backend |
+| [LemmaScript](https://github.com/midspiral/LemmaScript) | TypeScript | Specs are `//@` comments; `lsc` translates the file into Lean (Velvet 2) or Dafny; you prove the obligations. | 0.6.23, Lean v4.35.0 |
+| [pdd-kit](https://github.com/githubnext/pdd-kit) | Rust, TypeScript, C, C#, Lean | An agent workflow around Verus, LemmaScript, Pulse and TLA+, plus checks of what each one trusts. | `9cd3dc5` (source), tools only |
+| [tla-ts](https://github.com/aidenybai/tla-ts) | TypeScript | Translates the code into TLA+ and model-checks it, within bounds. | 0.0.22 |
 
 ## Results
 
@@ -398,6 +404,100 @@ the same the other way for `head`. Two variants have a planted bug:
 - **Gobra was not tried.** In Go, `sync/atomic` is sequentially
   consistent, so `RelaxedTail` has no Go counterpart.
 
+## TypeScript: LemmaScript, pdd-kit and tla-ts
+
+`ts/src/intervalSet.ts` is the interval set in TypeScript: `contains`
+(a binary search) and `insertRange`, written as idiomatic, immutable
+TypeScript (`insertRange` returns `[...s.slice(0, i), {lo, hi}, ...s.slice(j)]`).
+`remove_range` was not ported. The ranges are numbers, and the specs
+(`valid`, `mem`) are ordinary recursive TypeScript functions, which the
+contracts name and the tests run. Three tools check this one file:
+
+- **[LemmaScript](https://github.com/midspiral/LemmaScript)**: contracts
+  in `//@` comments; `lsc gen --backend=lean` translates the file into a
+  Lean method for Velvet 2, which generates the proof obligations; the
+  rest is proved by hand in Lean, with Mathlib (`intervalSet.spec.lean`,
+  `intervalSet.proof.lean`). LemmaScript also has a Dafny backend, not
+  tried here.
+- **[pdd-kit](https://github.com/githubnext/pdd-kit)** (Microsoft Research
+  and GitHub Next): skills for a coding agent that plan a spec with you,
+  then prove the code with Verus, LemmaScript, Pulse or a TLA+ model. Its
+  TypeScript backend is LemmaScript's Lean backend, with extra checks. The
+  agent workflow was not tried: it installs into the agent. Its
+  command-line tools were run from a source checkout.
+- **[tla-ts](https://github.com/aidenybai/tla-ts)**: translates TypeScript
+  into TLA+ and model-checks it with its own port of TLC. Exported
+  functions are the actions, exported boolean functions the invariants.
+  `intervalSet.tla.ts` imports the real code and compares it with an
+  array of booleans after every sequence of `insert(a, b)` with bounds in
+  0..6.
+
+| | LemmaScript (Lean) | pdd-kit | tla-ts |
+|---|---|---|---|
+| Result | proved: `valid` is kept, `insertRange` adds exactly `[a, b)`, `contains` is exactly membership | **refused** the unit, so it would stay "a trusted boundary with tests" | no violation in any of the 64 reachable sets |
+| What it covers | integer bounds, any number of ranges, in LemmaScript's model of JavaScript (below) | — | bounds 0..6, every order of inserts, real JavaScript semantics |
+| Hand-written | 25 `//@` lines in the TypeScript; ~100 lines of Lean lemmas and ~165 of proof | — | an 18-line model, no proof |
+| Check time | ~20 s from clean with Mathlib cached, ~2 s after a change | ~10 s for its report | ~4 s |
+| Planted bug (a range touching on the right is not merged) | found: the proof breaks where it must show the next range starts after `b` | — | found: a two-step trace, `insert(1,2)` then `insert(0,1)` |
+| Trusted | `lsc`'s translation and its model of JavaScript, Velvet's VC generator, the Lean kernel | as LemmaScript, minus what its checks exclude | the TypeScript → TLA+ translation, the TLC port, the bounds |
+
+- **LemmaScript's Lean model is not JavaScript.** Its documentation says
+  so, and the proof inherits three gaps:
+  - `number` is a mathematical integer. Nothing in the proof covers
+    `insertRange(s, 0.5, 1.5)`, values past 2⁵³, or `NaN`, and
+    TypeScript's type does not rule them out.
+  - An array read out of range gives a default value in Lean (`s[k]!`),
+    where JavaScript gives `undefined`. Velvet does not ask for a proof
+    that reads are in range. Here one read was unguarded (the binary
+    search's `s[mid]`), and an `//@ assert mid < s.length` made Lean
+    prove it. Aeneas and Verus check every read without being asked.
+  - `//@ type … nat` is trusted: Lean's natural numbers stop at 0, where
+    JavaScript goes below it.
+- **The generated Lean did not compile, twice.** An `Int` index was
+  passed to `Array.extract` (from `slice`), and `.toNat` was called on a
+  `Nat`. The workaround was a `//@ type nat` index type. With `//@ verify`
+  on the functions to prove, the helper predicates their contracts name
+  were not translated at all. All three were compile errors, not false
+  proofs.
+- **The proof effort is Lean's.** `velvet_vcgen` and `omega` close the
+  arithmetic; the merge loop and the spliced result are proved by hand,
+  as in the Aeneas proof. It took about fifteen rounds. Most of the early
+  ones were casts between `Int` and `Nat` that `omega` could not see
+  through; quantifying over `nat` indices removed them. The Lean stays
+  readable: the obligations are named after the TypeScript's `requires`,
+  `ensures` and `invariant` lines.
+- **pdd-kit checks what LemmaScript leaves out, and refuses idiomatic
+  code for it.** Its report flagged the unguarded read and the `nat`
+  values above. It also refused every `s[i]` whose index comes from a
+  function call: TypeScript's types are not checked at run time, so the
+  index could be a string such as `"__proto__"`, and the Lean model
+  treats every object as plain data. Wrapping the call in a `Math`
+  function (`Math.max(0, …)`) satisfied that rule but not the one for
+  `nat` values, and three rounds of changes did not get the unit
+  accepted. Of the two proof routes, its rules are the careful one about
+  JavaScript, but they make it hard to index an array with what a
+  verified helper returns.
+- **pdd-kit is heavy to run outside its installer.** Its tools need its
+  native module (a Rust build) even to print a report, and it pins its
+  own versions of everything: `lsc` 0.6.19 and Lean 4.34, while the
+  current releases are 0.6.23 and 4.35. Its report refused to build a
+  project on Lean 4.35.
+- **tla-ts needs no annotations and runs the real code.** It describes
+  JavaScript itself in TLA+ (its numbers, objects and exceptions), so it
+  checks what the code does, not an idealized version of it. Like loom and property-based testing, it says
+  nothing beyond its bounds: a `number` parameter takes the integers
+  from -3 to 3 unless the type lists the values, as `0 | 1 | … | 6` does
+  here. Its trace is minimal, since the search is breadth-first.
+- **tla-ts checks steps, not threads.** Each exported function runs as
+  one atomic step. To check an interleaving, a model has to split the code
+  into steps by hand, so the SPSC queue was not tried: in TypeScript it
+  would be a model of the protocol, not the code.
+- **The npm side has its own risks.** `lemmascript` pulls in 218 packages,
+  among them an AWS Bedrock SDK for its LLM-based `claimcheck`. And
+  `npx lsc` in a folder without it installed silently downloaded and ran
+  an unrelated npm package that happens to be called `lsc`. The Makefile
+  calls `npx --no-install`.
+
 ## Property-based testing
 
 How much of what the proofs found would property-based testing (PBT) have
@@ -599,6 +699,13 @@ longer says what was meant; that takes review.
   checked by Lean's kernel, specs can use Mathlib, and the code can be tied
   to an existing formalization (as in Microsoft's verification of SymCrypt).
   Expect sequential, safe Rust only, and more proof work.
+- **TypeScript:** tla-ts first, for any logic with state: it needs no
+  annotations, runs the real code and gives a minimal trace, though only
+  within its bounds. For a proof, LemmaScript, knowing that its model of
+  `number`, of out-of-range reads and of objects is not JavaScript's; pin
+  its version, as its generated Lean changes with it. pdd-kit adds the
+  checks that close those gaps, at the price of rewriting code they
+  refuse.
 - **Go:** Gobra works on small functions, but pin its version and budget
   time for the tool. It did not cope with a slice of structs with
   invariants.
@@ -608,7 +715,7 @@ longer says what was meant; that takes review.
 ## Caveats
 
 - **Small sample:** three small functions, one concurrent type, one
-  type with invariants, two arithmetic routines, a binary search tree and twelve idioms,
+  type with invariants (also in TypeScript), two arithmetic routines, a binary search tree and twelve idioms,
   all proofs written by one author. The ratios are
   indicative, not benchmarks.
 - **Lean effort:** the Lean proofs could likely be shorter with more of

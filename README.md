@@ -19,7 +19,9 @@ The same functions and specs are also verified with
 [Verus](https://github.com/verus-lang/verus), an SMT-based Rust verifier, for
 comparison: see [Aeneas vs Verus](#aeneas-vs-verus). And in Go, with
 [Gobra](https://github.com/viperproject/gobra): see [Go: Gobra](#go-gobra).
-The verdict on all three is in [EVALUATION.md](EVALUATION.md).
+The interval set is also checked in TypeScript, with LemmaScript and
+tla-ts: see [TypeScript](#typescript). The verdict on all of them is in
+[EVALUATION.md](EVALUATION.md).
 
 ## The pipeline
 
@@ -442,6 +444,26 @@ planted bugs. Only loom finds both: Verus's atomics have no memory
 orderings, and the stress test runs on x86, which keeps stores in order.
 Aeneas cannot translate the queue. See [EVALUATION.md](EVALUATION.md).
 
+## TypeScript
+
+`ts/src/intervalSet.ts` is the interval set's `contains` and `insertRange`
+in TypeScript, checked by two tools:
+- **[LemmaScript](https://github.com/midspiral/LemmaScript)**, the
+  TypeScript backend of [pdd-kit](https://github.com/githubnext/pdd-kit):
+  the contracts are `//@` comments in the TypeScript. `lsc gen
+  --backend=lean` writes `intervalSet.types.lean` and
+  `intervalSet.def.lean` (generated: do not edit); the lemmas
+  (`intervalSet.spec.lean`) and the proof (`intervalSet.proof.lean`) are
+  hand-written Lean, on Velvet 2 and Mathlib.
+- **[tla-ts](https://github.com/aidenybai/tla-ts)**:
+  `intervalSet.tla.ts` imports the real code and model-checks every
+  sequence of inserts with bounds in 0..6 against an array of booleans.
+
+`ts/demo/` is a copy with the bug of `demo/src/interval_set.rs`: tla-ts
+finds it in two steps, and the proof of `src/` breaks on it at the same
+fact as in Lean and Verus. `make ts` and `make ts-demo` run them. pdd-kit's
+own checks refuse the file; see [EVALUATION.md](EVALUATION.md).
+
 ## Property-based testing
 
 `pbt/properties.rs` has the specs of `src/` as proptest properties, each
@@ -520,6 +542,15 @@ go/pbt/pbt.go                    the Go specs as rapid properties, with two gene
 go/pbt/pbt_test.go               runs them against the fixed code
 go/demo/intervalset/             InsertRange with the bug of demo/src/interval_set.rs, for go/demo/pbt
 go/demo/pbt/                     runs them against the planted bugs, with rapid and with Go's fuzzer
+ts/src/intervalSet.ts            the interval set in TypeScript, with LemmaScript contracts
+ts/src/intervalSet.{types,def}.lean  generated from it by lsc: do not edit
+ts/src/intervalSet.spec.lean     the Lean lemmas the proof uses
+ts/src/intervalSet.proof.lean    the Lean proof of the contracts
+ts/src/intervalSet.tla.ts        the tla-ts model: every sequence of inserts, against a bitmap
+ts/src/intervalSet.test.ts       its unit tests (node --test)
+ts/demo/                         the same, with the planted bug: expected to fail
+ts/Axioms.lean                   the axiom check run by `make ts`
+ts/scripts/vendor.sh             fetches LemmaScript and Velvet, pinned, into ts/.vendor/
 .github/workflows/ci.yml         CI: tests, freshness of the generated Lean, proofs (Lean, Verus, Gobra), demos
 ```
 
@@ -579,9 +610,13 @@ cd - && make verus
 Gobra needs only Docker (or `make gobra CONTAINER=podman`): the Makefile
 runs its container image, pinned by digest, and Go for the tests.
 
+TypeScript needs Node 26 and elan. `make ts-setup` fetches LemmaScript and
+Velvet at pinned commits into `ts/.vendor/`, the npm packages, and
+Mathlib's cache for `ts/` (its own Lean version, v4.35.0); then `make ts`.
+
 ## CI
 
-`.github/workflows/ci.yml` runs four jobs:
+`.github/workflows/ci.yml` runs five jobs:
 
 - **Rust tests**: `cargo test` for both crates, and `make check-trusted`:
   the verified code may not use any of the verifiers' escape hatches
@@ -604,6 +639,11 @@ runs its container image, pinned by digest, and Go for the tests.
     the proofs;
   - `make verify` (no `sorry`, standard axioms only) and `make demo-check`
     (the buggy crate still fails with its eight errors).
+
+- **TypeScript (LemmaScript, tla-ts)**: the npm packages and
+  `ts/scripts/vendor.sh`, then `lean-action` on `ts/`, `make ts` (tests,
+  type check, the generated Lean is fresh, no `sorry`, the tla-ts model)
+  and `make ts-demo-check`.
 
 To bump Aeneas, pick a commit that has a
 [nightly release](https://github.com/AeneasVerif/aeneas/releases), set it in

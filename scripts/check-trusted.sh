@@ -3,7 +3,7 @@
 # verifier to accept a fact or a function without checking it. Every tool
 # has some, and each one is a place where a proof can be "green" without
 # proving anything. The demo code (demo/, verus/demo.rs, go/demo/,
-# lean/PlaygroundBuggy/) is not checked: it is expected to fail anyway.
+# lean/PlaygroundBuggy/, ts/demo/) is not checked: it is expected to fail anyway.
 #
 # Lean is also checked semantically by `make verify` (#print axioms); this
 # is the cheap textual check for all three, run before any tool is set up.
@@ -31,6 +31,12 @@ check Gobra '\btrusted\b|@\s*assume\b|^\s*assume\b|\binhale\b' \
 # Lean: unproved goals, new axioms, or code swapped in at run time.
 check Lean '\bsorry\b|\badmit\b|^\s*axiom\b|\bnative_decide\b|\bimplemented_by\b|@\[extern' \
 	lean/Playground/Spec.lean lean/Playground/SpecChecks.lean lean/Playground/IntervalSet.lean lean/Playground/Barrett.lean lean/Playground/Montgomery.lean lean/Playground/Bst.lean lean/Idioms/Spec.lean
+
+# LemmaScript (TypeScript): `//@ assume` and `//@ havoc` add facts, `//@ extern`
+# and `//@ skip` take a function on trust; and the hand-written Lean, as above.
+check LemmaScript '//@\s*(assume|havoc|autohavoc|extern|skip)\b' ts/src/intervalSet.ts
+check Lean '\bsorry\b|\badmit\b|^\s*axiom\b|\bnative_decide\b|\bimplemented_by\b|@\[extern' \
+	ts/src/intervalSet.spec.lean ts/src/intervalSet.proof.lean
 
 [ $status -eq 0 ] && echo "check-trusted: no escape hatches in the verified code"
 exit $status
