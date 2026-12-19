@@ -34,7 +34,7 @@ Each has planted bugs that must keep failing in CI.
 
 ## The verdict in one table
 
-✅ strong · 🟡 works, with a cost · ❌ weak or out of reach · — not tried yet (the task named will fill it) · n/a cannot apply
+✅ strong · 🟡 works, with a cost · ❌ weak or out of reach · n/a cannot apply
 
 | | Aeneas + Lean | Verus | Gobra | LemmaScript (Lean / Dafny) | loom | tla-ts | PBT |
 |---|---|---|---|---|---|---|---|
