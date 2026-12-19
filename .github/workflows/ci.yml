@@ -26,6 +26,10 @@ jobs:
         run: make loom
       - name: loom still reports both planted SPSC bugs
         run: make loom-demo-check
+      - run: cargo test --locked
+        working-directory: reservations
+      - name: The reservation service under every interleaving of two handlers (loom)
+        run: make reservations-loom
       - name: No verifier escape hatches in verified code
         run: make check-trusted
 

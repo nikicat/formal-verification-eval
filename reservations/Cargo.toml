@@ -1,0 +1,13 @@
+[package]
+name = "reservations"
+version = "0.1.0"
+edition = "2024"
+description = "The stock-reservation service of ts/src/reservations.ts in Rust, with threads as the handlers, checked with loom."
+
+[dependencies]
+
+[target.'cfg(loom)'.dependencies]
+loom = "0.7"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(loom)'] }

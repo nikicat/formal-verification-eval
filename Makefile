@@ -23,6 +23,8 @@
 # A lock-free ring buffer, spsc/ (see README, "Concurrency without a lock"):
 #   make loom        every interleaving of spsc/, under loom's memory model
 #   make spsc-demo   the planted bugs, against loom, a stress test and Verus
+#   make reservations-loom    the reservation service of ts/ in Rust, under loom
+#   make reservations-stress  its planted bugs, against a stress test on real threads
 #   (make test runs its tests; make verus proves its transcription, verus/spsc.rs)
 #
 # TypeScript, ts/ (see README, "TypeScript"):
@@ -46,7 +48,7 @@ LAKE := cd lean && lake
 
 .PHONY: all test extract verify demo check-fresh demo-check verus verus-demo verus-demo-check ts-db ts-db-stop ts-db-check \
   gobra gobra-demo gobra-demo-check check-trusted pbt-demo plausible-demo go-pbt-demo \
-  loom loom-demo-check spsc-demo ts-setup ts ts-demo ts-demo-check
+  loom loom-demo-check spsc-demo reservations-loom reservations-stress ts-setup ts ts-demo ts-demo-check
 
 all: test extract verify
 
@@ -122,6 +124,19 @@ LOOM := cd spsc && RUSTFLAGS="--cfg loom" CARGO_TARGET_DIR=../target/loom cargo 
 
 loom:
 	$(LOOM)
+
+# The reservation service of ts/src/reservations.ts in Rust: every
+# interleaving of two handlers, for every pair of handler kinds, under loom;
+# the planted_* tests pass when loom finds their bug. LOOM_HANDLERS=3 runs
+# every triple instead: with LOOM_MAX_PREEMPTIONS=2, ~25 s; with 3, ~100 s;
+# without a bound, one triple alone ran for over 4 minutes.
+RESERVATIONS_LOOM := cd reservations && RUSTFLAGS="--cfg loom" CARGO_TARGET_DIR=../target/loom cargo test -q --release --test loom
+
+reservations-loom:
+	$(RESERVATIONS_LOOM) -- --nocapture
+
+reservations-stress:
+	cd reservations && cargo run -q --release --example stress
 
 # The planted bugs, each in its own run: a failure in loom aborts the test
 # process.

@@ -629,6 +629,49 @@ Three tools were tried on it:
   in-memory store makes each call atomic, as a single-row database
   operation is; races between transactions are next.
 
+### The same service in Rust, under loom
+
+`reservations/` is the same service in Rust (task Tmmmp3): the store is
+behind a lock, each of its methods takes the lock once, and the handlers
+are threads. A store call is then as atomic as one `await` of the
+TypeScript version, and between two calls of one handler any other can
+run: a race behind correct locks. The three planted bugs are copies of
+`reserve` in `planted`. `tests/loom.rs` runs every pair of handlers
+(`reserve` of `r1` or `r2`, quantity 1 or 2, approved or declined, or a
+`cancel`), on one item with a stock of 1, as the tla-ts model does, and
+loom runs each pair once per interleaving of their lock acquisitions.
+
+| | loom, every pair of handlers | Stress test: the failing pair on real threads |
+|---|---|---|
+| Fixed code | 100 pairs, 10 476 interleavings, all conserve the stock, 0.4 s | 0 of 100 000 runs broken |
+| `lostUpdate` | found: two `reserve("r1")` | broken in 2 of 100 000 runs |
+| `reservationFirst` | found: a declined `reserve("r1")` and a `cancel("r1")` | broken in 9 of 100 000 runs |
+| `noCompensation` | found: an approved and a declined `reserve("r1")` | broken in 344 of 100 000 runs |
+| Written for it | a ~130-line scenario generator and check | ~70 lines |
+
+Three handlers at once are 1 000 scenarios, and loom's search grows
+fast: without a bound, the first scenario alone ran for over 4 minutes.
+With loom's preemption bound (`LOOM_MAX_PREEMPTIONS`), every scenario
+conserves the stock: 481 440 interleavings in 23 s with at most two
+preemptions, 2 954 216 in 97 s with three. A bounded run is a
+guarantee only within its bound.
+
+- **loom is the only tool here that is exhaustive on the code that runs.**
+  fast-check's scheduler runs the real code but samples the orders;
+  tla-ts tries every order, but of a model. loom tries every order of the
+  Rust itself, within the scenario it is given, in well under a second.
+- **The scenario is the bound, and it is hand-written.** loom checks the
+  pairs the test enumerates; three handlers need a preemption bound, and
+  a bug that needs four handlers is out of reach. Where tla-ts takes its
+  bounds from the model's types, loom takes them from a loop in the test.
+- **Real threads almost never show these bugs.** The failing schedule
+  needs one thread to stop between two lock acquisitions, and the first
+  thread usually finishes before the second starts: 2 runs in 100 000 for
+  the lost update.
+- **What it does not cover** is the async runtime itself. Each handler is
+  a thread, not a future, so a bug in how a Tokio task is polled or
+  cancelled is out of its scope; loom models threads, atomics and locks.
+
 ### Across processes: the database's isolation level
 
 `ts/src/reservations.ts` keeps its store in memory, so each call is
