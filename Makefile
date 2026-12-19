@@ -207,15 +207,23 @@ ts:
 	$(TS_NPX) lsc gen --backend=dafny src/intervalSet.ts
 	$(TS_NPX) lsc gen --backend=dafny demo/intervalSet.ts
 	$(TS_NPX) lsc gen --backend=dafny src/stock.ts
+	for f in arith bst; do ($(TS_NPX) lsc gen --backend=dafny src/$$f.ts) && \
+	  ($(TS_NPX) lsc gen --backend=dafny demo/$$f.ts) || exit 1; done
+	$(TS_NPX) lsc guard src/intervalSet.ts
+	sed -i 's#"\./intervalSet\.js"#"./intervalSet.ts"#' ts/src/intervalSet.guarded.ts
 	@git diff --exit-code -- ts/src ts/demo || \
-	  { echo "ts: generated Lean or Dafny is stale; run 'make ts' and commit" >&2; exit 1; }
+	  { echo "ts: generated Lean, Dafny or guard is stale; run 'make ts' and commit" >&2; exit 1; }
 	$(TS_LAKE) build
 	@$(TS_LAKE) env lean Axioms.lean | tee /dev/stderr | \
 	  (! grep -q sorryAx) || \
 	  { echo "ts: a proof depends on sorry" >&2; exit 1; }
 	$(TS_DAFNY) src/intervalSet.ts
 	$(TS_DAFNY) src/stock.ts
+	$(TS_DAFNY) src/arith.ts
+	$(TS_DAFNY) src/bst.ts
 	$(TS_NPX) tla src/intervalSet.tla.ts
+	$(TS_NPX) tla src/arith.tla.ts
+	$(TS_NPX) tla src/bst.tla.ts
 	$(TS_NPX) tla src/reservations.tla.ts
 	ts/scripts/orders-models.sh
 
@@ -229,6 +237,12 @@ ts-demo:
 	-cd ts && node demo/conformance.ts
 	-for b in $(TS_RESERVATION_BUGS); do echo "-- $$b"; \
 	  ($(TS_NPX) tla demo/reservations.$$b.tla.ts) 2>&1 | sed -n '/^Error/,/^[0-9]* states generated/p'; done
+	-$(TS_DAFNY) demo/arith.ts 2>&1 | grep -A1 'Error:'
+	-$(TS_DAFNY) demo/bst.ts 2>&1 | grep -A1 'Error:'
+	-for b in isqrt barrett montgomery; do echo "-- $$b"; \
+	  ($(TS_NPX) tla demo/arith.$$b.tla.ts) 2>&1 | grep -E 'violated|never ends|No error'; done
+	-$(TS_NPX) tla demo/bst.tla.ts 2>&1 | sed -n '/^Error/,/^[0-9]* states generated/p'
+	-cd ts && node demo/ports.pbt.ts
 	rm -f ts/demo/*_TTrace_*
 
 # Postgres for the cross-process races of ts/src/orders.ts, from its
@@ -259,3 +273,15 @@ ts-demo-check:
 	  ($(TS_NPX) tla demo/reservations.$$b.tla.ts) 2>&1 | grep -q 'Invariant conserved is violated' || \
 	  { echo "ts demo: tla-ts misses $$b" >&2; rm -f ts/demo/*_TTrace_*; exit 1; }; done; \
 	  rm -f ts/demo/*_TTrace_*; echo "ts demo: tla-ts finds every reservation bug"
+	@n=$$($(TS_DAFNY) demo/arith.ts 2>&1 | grep -c 'Error:'); \
+	  echo "ts demo: $$n Dafny errors in arith (expected 5: isqrt 2, Barrett 1, Montgomery 2)"; test "$$n" -eq 5
+	@n=$$($(TS_DAFNY) demo/bst.ts 2>&1 | grep -c 'Error:'); \
+	  echo "ts demo: $$n Dafny errors in bst (expected 2)"; test "$$n" -eq 2
+	@($(TS_NPX) tla demo/arith.isqrt.tla.ts) 2>&1 | grep -q 'A loop never ends' && \
+	  ($(TS_NPX) tla demo/arith.montgomery.tla.ts) 2>&1 | grep -q 'Invariant correct is violated' && \
+	  ($(TS_NPX) tla demo/arith.barrett.tla.ts) 2>&1 | grep -q 'No error has been found' && \
+	  ($(TS_NPX) tla demo/bst.tla.ts) 2>&1 | grep -q 'Invariant matchesBitmap is violated' && \
+	  echo "ts demo: tla-ts finds the hang, Montgomery's and the BST's bugs, and misses Barrett's (outside 32-bit bounds)"; \
+	  s=$$?; rm -f ts/demo/*_TTrace_*; test $$s -eq 0
+	@cd ts && node demo/ports.pbt.ts >/dev/null && \
+	  echo "ts demo: fast-check finds the ports' bugs, and the NTT moduli miss Montgomery's"

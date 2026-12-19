@@ -56,6 +56,15 @@ export function within(lo: number, hi: number, x: number): boolean {
   return lo <= x && x < hi;
 }
 
+/**
+ * `x` is an integer that a `number` holds exactly: what the proofs take
+ * every `number` to be. To LemmaScript it always holds; at run time, the
+ * guard (`intervalSet.guarded.ts`) checks it.
+ */
+export function safeInt(x: number): boolean {
+  return Math.floor(x) === x && -9007199254740991 <= x && x <= 9007199254740991;
+}
+
 /** The index of the first range with `hi >= x`, or `s.length`: a binary search. */
 export function firstEndingAtOrAfter(s: Range[], x: number): Index {
   //@ requires valid(s)
@@ -91,6 +100,7 @@ export function contains(s: Range[], x: number): boolean {
 /** Adds every value of `[a, b)`: merges it with every range it overlaps or touches. */
 export function insertRange(s: Range[], a: number, b: number): Range[] {
   //@ requires valid(s)
+  //@ requires safeInt(a) && safeInt(b)
   //@ ensures valid(\result)
   //@ ensures forall(x, mem(\result, x) <==> (mem(s, x) || (a <= x && x < b)))
   if (a >= b) return s;

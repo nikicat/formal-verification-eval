@@ -469,7 +469,8 @@ contracts name and the tests run. Three tools check this one file:
   so, and the proof inherits three gaps:
   - `number` is a mathematical integer. Nothing in the proof covers
     `insertRange(s, 0.5, 1.5)`, values past 2⁵³, or `NaN`, and
-    TypeScript's type does not rule them out.
+    TypeScript's type does not rule them out. `NaN` does break it; see
+    "The number gap" below, and `lsc guard` for the fix.
   - An array read out of range gives a default value in Lean (`s[k]!`),
     where JavaScript gives `undefined`. Velvet does not ask for a proof
     that reads are in range. Here one read was unguarded (the binary
@@ -521,6 +522,87 @@ contracts name and the tests run. Three tools check this one file:
   `npx lsc` in a folder without it installed silently downloaded and ran
   an unrelated npm package that happens to be called `lsc`. The Makefile
   calls `npx --no-install`.
+
+### The Rust examples in TypeScript
+
+`ts/src/arith.ts` and `ts/src/bst.ts` are `isqrt`, Barrett, Montgomery
+and the BST in TypeScript (task Tkayqc), with the same specs, and
+`ts/demo/` plants the Rust bugs in copies of them. Each runs under the
+three TypeScript tools.
+
+- **Machine arithmetic is written in `bigint`.** It is exact, as Rust's
+  `u64` is, and LemmaScript reads it as integers, so the proof is about
+  what runs. Rust's wrapping `u32` becomes `% 2^32`. The usual TypeScript
+  for it, `Math.imul` and `>>>`, LemmaScript does not translate
+  ("Unsupported Dafny method call: .imul()"; `>>>` gives Dafny that does
+  not parse).
+- **The BST is immutable**: `insert` returns a new tree that shares the
+  untouched subtrees. A tagged union becomes a Dafny datatype, and the
+  recursion is proved by induction. A mutable tree of objects, the usual
+  TypeScript, has no model in LemmaScript. So the "ownership, aliasing"
+  row becomes, in TypeScript, "use values", and the bug left is the
+  planted one.
+- **`isqrt`'s overflow does not exist in TypeScript**: `mid * mid` is
+  exact below 2^53. The demo plants a hang instead (the midpoint rounded
+  down, so `lo = mid` may not move), the bug that the Go port showed by
+  wrapping.
+
+| Planted bug | Dafny (LemmaScript) | tla-ts | fast-check |
+|---|---|---|---|
+| `isqrt`: midpoint rounded down (a hang) | `decreases expression might not decrease` | "A loop never ends: its iterations repeat a state", at `n = 1` | 20 of 20 runs, ~1 case, through a `node:vm` time limit per call |
+| Barrett: `m` rounded up | postcondition of `barrettM` | **missed**: the first failing input is `x = 2 173 836` for `q = 3329`; with small moduli the error needs `x` past 2^31, and TLC lists only 32-bit integers | 20 of 20 runs, ~3 cases |
+| Montgomery: three Newton steps | `QinvCorrect` fails (a time-out) | found at once: wrong for every `q ≡ 3, 5 (mod 8)`, so `q = 3` is in any small bound | 20 of 20 with uniform moduli, ~2 cases; **0 of 20** with the NTT's moduli (all `≡ 1 mod 8`), as in Rust |
+| BST: a duplicate goes right | two postconditions of `insert` | 3-state trace: `insert(0)` twice | 20 of 20 with keys 0..7; 13 of 20 even over all of `u32`, since fast-check's generators favour small values and repeats |
+| Fixed code | 193 + 14 verified, ~10 s + ~5 s | no violation, ~2 s each | every property passes |
+| Hand-written for it | ~210 lines (Barrett ~60, Montgomery ~130, `isqrt` 9) + 74 (BST) | ~40 lines of models | ~80 lines of properties and tests |
+
+- **Dafny with no Mathlib does the modular arithmetic by hand.** The
+  Lean proof of Montgomery leaned on `ZMod`; in Dafny each congruence is a
+  multiplier written out (`q·x = 1 + a·M`), and each product step an
+  assertion, because Z3's nonlinear arithmetic gives up on more than one
+  at a time. Newton's step, which doubles the correct bits of the
+  inverse, took 38 lines; `{:isolate_assertions}` made it go through in
+  seconds where the whole lemma timed out. About as much as Verus needed
+  (~140 lines), more than Lean (~85).
+- **tla-ts runs TypeScript, bigints included**, so it model-checks the
+  real functions. But its bounds are literal types, and TLC lists only
+  32-bit integers: `u32::MAX` cannot be one ("4294967295 is outside the
+  32-bit integers that TLC lists"; the action is silently not called,
+  with a note). It found the hang without a timeout, by noticing that the
+  loop repeats a state, which neither fast-check nor Dafny does.
+
+#### The number gap
+
+LemmaScript proves the code for a `number` that is an integer; at run time
+a `number` is a double. Two cases here show what that leaves out.
+
+- **The same reductions in `number`, as TypeScript usually writes them.**
+  `barrettReduceNumber` and `montgomeryReduceNumber` compute in `number`,
+  and their products pass 2^53 and are rounded. Dafny proves both: to it
+  they are the bigint versions (`montgomeryReduceNumber`'s proof is one
+  line, an equality with `montgomeryReduce`). At run time:
+  - Montgomery is **wrong for about half of all inputs**, at every
+    modulus tried, `q = 3` included, and fast-check finds it at once;
+  - Barrett is **right anyway**: its estimate may be off by one `q`, and
+    when the rounding crosses a multiple of 2^32 the true remainder was
+    already in `[q, 2q)`, so the correction step absorbs it. No failure
+    in all 2^32 inputs for four moduli, nor in 2·10^8 random pairs. That
+    is an argument Dafny never sees, made by hand.
+- **The interval set with inputs the model has no word for.**
+  `insertRange(s, NaN, 5)` slips past `a >= b`, deletes the ranges it
+  "merges" and returns an invalid set, which Lean and Dafny both prove
+  cannot happen. `[2**53, 2**53 + 1)` is silently empty, since
+  `2**53 + 1` rounds to `2**53`. `[0.5, 1.5)` is stored and behaves as a
+  set of reals.
+- **`lsc guard` closes the gap only for what a contract states.** It
+  generates `intervalSet.guarded.ts`, which checks each `requires` at run
+  time. At first that was only `valid(s)`: the integer assumption is the
+  model's, not a clause, so nothing checked it. A `safeInt(x)` predicate
+  (`Math.floor(x) === x` and within ±(2^53 − 1)), added as a
+  precondition of `insertRange`, is `true` to LemmaScript, so the proofs
+  are unchanged, and the guard then rejects all three inputs. The guard
+  imports `./intervalSet.js`; with Node running TypeScript directly, the
+  Makefile rewrites it to `.ts`.
 
 ## Async TypeScript: shared entities
 

@@ -40,7 +40,7 @@ check Lean '\bsorry\b|\badmit\b|^\s*axiom\b|\bnative_decide\b|\bimplemented_by\b
 
 # Dafny (the LemmaScript Dafny backend's proof file): assumed facts, axioms,
 # bodies skipped or swapped.
-check Dafny '\bassume\b|\{:axiom\}|\{:verify\s+false\}|\{:extern\b|\{:only\b' ts/src/intervalSet.dfy ts/src/stock.dfy
+check Dafny '\bassume\b|\{:axiom\}|\{:verify\s+false\}|\{:extern\b|\{:only\b' ts/src/*.dfy
 
 [ $status -eq 0 ] && echo "check-trusted: no escape hatches in the verified code"
 exit $status

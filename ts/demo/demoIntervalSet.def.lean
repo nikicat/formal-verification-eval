@@ -26,6 +26,10 @@ method within (lo : Int) (hi : Int) (x : Int) returns (res : Bool)
   do
     return Pure.within lo hi x
 
+method safeInt (x : Int) returns (res : Bool)
+  do
+    return Pure.safeInt x
+
 method firstEndingAtOrAfter (s : Array Range) (x : Int) returns (res : Index)
   requires require_1: (Pure.valid s : Prop)
   ensures ensures_1: (0 ≤ res : Prop)
@@ -61,6 +65,8 @@ method contains (s : Array Range) (x : Int) returns (res : Bool)
 
 method insertRange (s : Array Range) (a : Int) (b : Int) returns (res : Array Range)
   requires require_1: (Pure.valid s : Prop)
+  requires require_2: (Pure.safeInt a : Prop)
+  requires require_3: (Pure.safeInt b : Prop)
   ensures ensures_1: (Pure.valid res : Prop)
   ensures ensures_2: (∀ x : Int, Pure.mem res x ↔ Pure.mem s x ∨ a ≤ x ∧ x < b : Prop)
   do
