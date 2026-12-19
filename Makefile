@@ -29,6 +29,8 @@
 #   make ts-setup  fetch LemmaScript and Velvet (pinned), npm packages, Mathlib's cache
 #   make ts        tests, type check, the LemmaScript proofs (Lean, Dafny), the tla-ts models
 #   make ts-demo   ts/demo, the planted interval-set and reservation bugs: expected to fail
+#   make ts-db     start Postgres in a container; ts-db-stop stops it
+#   make ts-db-check  the orders races on Postgres, per isolation level
 
 # For CI:
 #   make check-fresh       the checked-in generated Lean matches the Rust code
@@ -42,7 +44,7 @@
 export PATH := $(HOME)/.elan/bin:$(PATH)
 LAKE := cd lean && lake
 
-.PHONY: all test extract verify demo check-fresh demo-check verus verus-demo verus-demo-check \
+.PHONY: all test extract verify demo check-fresh demo-check verus verus-demo verus-demo-check ts-db ts-db-stop ts-db-check \
   gobra gobra-demo gobra-demo-check check-trusted pbt-demo plausible-demo go-pbt-demo \
   loom loom-demo-check spsc-demo ts-setup ts ts-demo ts-demo-check
 
@@ -200,6 +202,7 @@ ts:
 	$(TS_DAFNY) src/stock.ts
 	$(TS_NPX) tla src/intervalSet.tla.ts
 	$(TS_NPX) tla src/reservations.tla.ts
+	ts/scripts/orders-models.sh
 
 # Expected to fail: tla-ts finds a two-step trace, and the proof of src/ does
 # not go through on demo/.
@@ -208,9 +211,23 @@ ts-demo:
 	-$(TS_LAKE) build Demo 2>&1 | grep -A8 '^error: demo'
 	-$(TS_DAFNY) demo/intervalSet.ts 2>&1 | grep -A3 'Error:'
 	-cd ts && node demo/reservations.ts
+	-cd ts && node demo/conformance.ts
 	-for b in $(TS_RESERVATION_BUGS); do echo "-- $$b"; \
 	  ($(TS_NPX) tla demo/reservations.$$b.tla.ts) 2>&1 | sed -n '/^Error/,/^[0-9]* states generated/p'; done
 	rm -f ts/demo/*_TTrace_*
+
+# Postgres for the cross-process races of ts/src/orders.ts, from its
+# image pinned by digest; ts-db-check runs them (CI uses a service container).
+PG_IMAGE := docker.io/library/postgres@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+ts-db:
+	$(CONTAINER) run -d --rm --name fv-pg -e POSTGRES_PASSWORD=fv -p 127.0.0.1:55432:5432 $(PG_IMAGE)
+	until $(CONTAINER) exec fv-pg pg_isready -q; do sleep 1; done
+
+ts-db-stop:
+	$(CONTAINER) stop fv-pg
+
+ts-db-check:
+	cd ts && node demo/orders.ts
 
 ts-demo-check:
 	@$(TS_NPX) tla demo/intervalSet.tla.ts 2>&1 | grep -q 'Invariant matchesBitmap is violated' && \
@@ -221,6 +238,8 @@ ts-demo-check:
 	  echo "ts demo: $$n Dafny errors (expected 1)"; test "$$n" -eq 1
 	@cd ts && node demo/reservations.ts >/dev/null && \
 	  echo "ts demo: fast-check's scheduler finds every reservation bug"
+	@cd ts && node demo/conformance.ts >/dev/null && \
+	  echo "ts demo: the conformance check catches a bug planted in only the code or only the model"
 	@for b in $(TS_RESERVATION_BUGS); do \
 	  ($(TS_NPX) tla demo/reservations.$$b.tla.ts) 2>&1 | grep -q 'Invariant conserved is violated' || \
 	  { echo "ts demo: tla-ts misses $$b" >&2; rm -f ts/demo/*_TTrace_*; exit 1; }; done; \

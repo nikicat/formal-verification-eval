@@ -8,8 +8,10 @@
   },
   "devDependencies": {
     "@types/node": "26.6.12",
+    "@types/pg": "8.23.1",
     "fast-check": "4.11.0",
     "lemmascript": "0.6.23",
+    "pg": "8.23.1",
     "tla": "0.0.22",
     "typescript": "5.9.3"
   }

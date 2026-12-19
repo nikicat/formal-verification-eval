@@ -27,7 +27,8 @@ The code they were tried on, from simple to hard:
 - twelve idiomatic Rust snippets (iterator chains, `?`, closures);
 - a sorted collection behind a lock, and a lock-free SPSC ring buffer;
 - an async TypeScript service over shared entities (stock reservations),
-  whose races happen at its `await`s.
+  whose races happen at its `await`s, and the same service on Postgres,
+  where they happen between transactions under each isolation level.
 
 Each has planted bugs that must keep failing in CI.
 
@@ -69,6 +70,8 @@ not say "false" rather than "too hard"; a counterexample does.
 | **Lost update across an `await`** (reservations: a compare-and-set's failure ignored) | — | ❌ rejects `await` | — | ✅ in a hand-written step model | ✅ with fast-check's scheduler, in ~8 cases; an ordinary test missed it in 20 of 20 runs |
 | **Order of writes across `await`s** (reservations: reservation written before the stock is taken; a `cancel` in between) | — | ❌ | — | ✅ in the model | ✅ with the scheduler; an ordinary test missed it in 20 of 20 runs |
 | **Half-done update on failure** (reservations: a declined payment keeps the stock) | — | ❌ | — | ✅ | ✅ any test |
+| **Lost update between transactions** (naive SQL `reserve` at read committed) | — | — | — | ✅ in a model of the isolation levels | ✅ fast-check's scheduler on real Postgres, within ~4 cases |
+| **Write skew** (a per-customer quota under snapshot isolation, Postgres's repeatable read) | — | — | — | ✅ in the model | ✅ on real Postgres, within ~2–17 cases |
 | **Hang, non-termination** (`Isqrt(MaxUint32)` in Go wraps and loops) | ✅ found, as the overflow behind it; Verus and Lean also prove termination | — | — | — | 🟡 only with timeouts, and a hung goroutine cannot be stopped |
 | **Input outside the model** (`0.5`, `2**53`, `NaN` in TypeScript) | n/a | ❌ outside the model by design | — | 🟡 real semantics, if the bounds include them | 🟡 if the generator makes them (not yet measured: task Tqv6zk) |
 | **Wrong spec** (the spec does not say what was meant) | ❌ no tool catches it | ❌ | ❌ | ❌ | 🟡 a second, independent statement of intent |
@@ -108,6 +111,12 @@ What this shows, and what else was seen:
   instantiate it on, and the last step failed with no hint why. The
   fix changed the *source*: a helper function that exists only for the
   solver. Gobra had a proof that passed in some runs and failed in others.
+- **A hand-written model can be tied to the code by a test.** The tla-ts
+  model of the async service runs in Node too, so a conformance test
+  walks it at random and drives the real handlers in lockstep, one store
+  call per model step. A bug planted in the code alone or in the model
+  alone was caught, within 1 to ~75 walks; it cost about as many lines
+  as the model.
 - **Generated models shift under the proof.** Aeneas names loops by
   position, so inserting a loop renumbers the rest, and the old theorem
   fails against different code, not with a missing name. The diff of the
@@ -127,7 +136,7 @@ What this shows, and what else was seen:
 
 | Kind of drift | Where it bites | What prevents it here |
 |---|---|---|
-| **Proof is about a copy of the code** | Verus's copy of the three functions (`verus/lib.rs`), Verus's SPSC transcription, the tla-ts model of the async reservation service, any hand-written TLA+ model | Nothing checks a transcription. Annotate the shipped file instead: `src/interval_set.rs` is one source that cargo, Verus and Aeneas all build. Not possible where the tool lacks a model, as for atomics with orderings. |
+| **Proof is about a copy of the code** | Verus's copy of the three functions (`verus/lib.rs`), Verus's SPSC transcription, the tla-ts model of the async reservation service, any hand-written TLA+ model | For the tla-ts model: a conformance test runs the model and the real code in lockstep on random walks, and caught a bug planted in either one alone. Otherwise nothing checks a transcription. Annotate the shipped file instead: `src/interval_set.rs` is one source that cargo, Verus and Aeneas all build. Not possible where the tool lacks a model, as for atomics with orderings. |
 | **Generated model is stale** | Aeneas's `Funs.lean`, LemmaScript's `.def.lean` and `.dfy.gen` | CI regenerates and diffs against the checked-in copy (`make check-fresh`, `make ts`). |
 | **The tool's model of the library or the language** | Aeneas's `Vec::insert` is stricter than Rust's; vstd's `count` is too weak to use; LemmaScript's `number`, array reads and objects are not JavaScript's | Not caught by any check. Known only by reading the model, and recorded in EVALUATION.md. |
 | **Escape hatches** | `sorry`, `assume`, `external_body`, `trusted`, `{:axiom}`, … | `make check-trusted` rejects them in all verified code, in all languages. |
@@ -147,6 +156,7 @@ What this shows, and what else was seen:
 | Shared state behind locks | Verus, Gobra | Both reject the race that `go test -race` and tests miss. |
 | Lock-free code, memory orderings | loom | No verifier tried here can state a memory ordering. loom is exhaustive, but only for the scenario it is given. |
 | Async TypeScript over shared entities | fast-check's scheduler, plus a tla-ts step model where exhaustiveness is worth a second copy | No verifier tried accepts `await`. Ordinary tests missed both races; the scheduler found them in a few cases on the real code. Prove only the pure core, in its own module. |
+| Transactions on a shared database | fast-check's scheduler against the real database, per isolation level; a model of the isolation levels for an exhaustive search | Both found lost updates at read committed and write skew at repeatable read, and nothing at serializable or with row locks. The model also models the database: its serializable level is not Postgres's. |
 | State machines, reducers, protocols in TypeScript | tla-ts | No annotations, runs the real code, gives a minimal trace. Bounds are small by default. |
 | TypeScript that must be correct for all inputs | LemmaScript, with care | Contracts sit in the TypeScript, but the proof is about integers and plain objects; guard the inputs at run time. |
 | Go beyond small functions | Nothing tried was good enough | Gobra could not verify a slice of structs with invariants; rapid was the only working check of `IntervalSet` in Go. |
