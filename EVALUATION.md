@@ -31,6 +31,7 @@ as of December 2026.
 | [pdd-kit](https://github.com/githubnext/pdd-kit) | Rust, TypeScript, C, C#, Lean | An agent workflow around Verus, LemmaScript, Pulse and TLA+, plus checks of what each one trusts. | `9cd3dc5` (source), tools only |
 | [tla-ts](https://github.com/aidenybai/tla-ts) | TypeScript | Translates the code into TLA+ and model-checks it, within bounds. | 0.0.22 |
 | [fast-check](https://fast-check.dev) | TypeScript | Property-based testing; its scheduler controls the order in which promises resolve. | 4.11.0 |
+| [PostgreSQL](https://www.postgresql.org) | SQL | The database the transactional version runs against, per isolation level. | 18.7, image pinned by digest |
 
 ## Results
 
@@ -624,10 +625,72 @@ Three tools were tried on it:
   is the pure core, which is easy to prove precisely because it holds no
   race. Keeping it in a module of its own (`stock.ts`) is forced by the
   tool, and it is good design anyway.
-- **Out of scope here:** races across processes (two service instances
-  on one database), which bring in the database's isolation level;
-  cancellation by `AbortSignal`; and timeouts. The in-memory store makes
-  each call atomic, as a single-row database operation is.
+- **Out of scope here:** cancellation by `AbortSignal`, and timeouts. The
+  in-memory store makes each call atomic, as a single-row database
+  operation is; races between transactions are next.
+
+### Across processes: the database's isolation level
+
+`ts/src/reservations.ts` keeps its store in memory, so each call is
+atomic. Two instances of a service on one database race between
+transactions instead, and the isolation level decides which interleavings
+the database allows. `ts/src/orders.ts` reserves stock in Postgres, in
+one transaction per `reserve`, retried on a serialization failure or a
+deadlock, and adds a second invariant that spans rows: a customer's
+reservations, over all items, stay within a quota. `reserve` comes in
+two styles:
+- **naive**: `select` the stock and the customer's total, decide in the
+  application, then `update` the stock to the value it computed and
+  `insert` the reservation;
+- **locking**: lock the customer's row (`select … for update`), then
+  take the stock with one conditional `update … set stock = stock - $2
+  where stock >= $2`.
+
+Two checks, each per style and isolation level:
+- **Postgres 18 with fast-check's scheduler** (`orders.check.ts`). Each
+  `reserve` of a batch of 2 or 3 runs on its own connection. The
+  scheduler decides when each statement is sent and when its result
+  reaches the application, and Postgres decides the rest: a statement can
+  wait for a lock, or a transaction can be aborted. The invariants are
+  read back after the batch. Each case takes ~25 ms.
+- **A tla-ts model** (`orders.tla.ts`): two transactions, one step per
+  statement, over a model of the database. Under read committed every
+  statement reads the latest commit. Under repeatable read, reads come
+  from a snapshot, and an `update` of a row changed since then aborts.
+  Serializable adds a check at commit that nothing read has changed. That
+  is serializable, but stricter than Postgres's SSI, which aborts only on
+  a dangerous cycle. `scripts/orders-models.sh` checks one copy per
+  configuration and invariant.
+
+| Style, isolation level | Stock conserved (Postgres / model) | Quota kept (Postgres / model) |
+|---|---|---|
+| naive, read committed | **broken**: lost update, within ~4 cases / 15-state trace | **broken** within ~2 cases / 15-state trace |
+| naive, repeatable read | holds, 300 cases / 3 401 states | **broken**: write skew, within ~2–17 cases / 15-state trace |
+| naive, serializable | holds, 300 cases / 3 449 states | holds, 300 cases / 3 449 states |
+| locking, read committed | holds, 300 cases / 2 897 states | holds, 300 cases / 2 897 states |
+
+- **The model and Postgres agree on all eight.** These are the textbook
+  anomalies: read committed loses an update when two transactions both
+  write the stock they computed, and snapshot isolation lets two
+  transactions for one customer each see the other's reservation missing.
+  Postgres's shrunk schedule for the write skew reads: T1 and T2 begin;
+  each reads its item and finds the customer at 0; each updates a
+  *different* item, so neither waits; each inserts; both commit, for 3
+  against a quota of 2.
+- **The fix is in the application, not only in the level.** The locking
+  style is correct at read committed. Serializable makes the naive code
+  correct, at the price of retries.
+- **The test needs a database; the model does not.** The Postgres check
+  runs the real SQL against the real engine, Postgres 18.7 from an image
+  pinned by digest, in CI as a service container. Its search is random:
+  300 cases per configuration, ~35 s in all. The model is exhaustive for
+  two transactions in ~47 s, but it is a model twice over: of the
+  application, kept in step by hand, and of the database. Its
+  serializable level is not Postgres's, so a check that it agrees with
+  Postgres statement by statement, like the one for the in-memory store,
+  would differ by design there; that was not tried.
+- **Cost.** The service is 61 lines, the Postgres property 74, the model
+  116, and the script that runs it per configuration 34.
 
 ## Property-based testing
 
@@ -834,6 +897,11 @@ longer says what was meant; that takes review.
   real code, in CI; a tla-ts or TLA+ model of the protocol where an
   exhaustive search is worth a second copy to maintain; LemmaScript for
   the pure core, kept in its own module.
+- **Shared state in a database:** state the isolation level each
+  transaction needs, and test the real SQL against the real engine under
+  a scheduler: the anomalies of read committed and snapshot isolation
+  showed up within a few cases. A model of the isolation levels is
+  exhaustive, but models the database too.
 - **TypeScript:** tla-ts first, for any logic with state: it needs no
   annotations, runs the real code and gives a minimal trace, though only
   within its bounds. For a proof, LemmaScript, knowing that its model of

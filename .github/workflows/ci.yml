@@ -121,6 +121,16 @@ jobs:
   typescript:
     name: TypeScript (LemmaScript, tla-ts)
     runs-on: ubuntu-latest
+    # For the cross-process races of ts/src/orders.ts: the image of
+    # `make ts-db`, pinned by digest.
+    services:
+      postgres:
+        image: docker.io/library/postgres@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+        env:
+          POSTGRES_PASSWORD: fv
+        ports:
+          - 55432:5432
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -150,3 +160,5 @@ jobs:
         run: make ts
       - name: Demo still finds the planted bug
         run: make ts-demo-check
+      - name: Races between transactions, per isolation level, on Postgres
+        run: make ts-db-check

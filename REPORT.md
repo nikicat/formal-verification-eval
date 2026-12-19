@@ -27,7 +27,8 @@ The code they were tried on, from simple to hard:
 - twelve idiomatic Rust snippets (iterator chains, `?`, closures);
 - a sorted collection behind a lock, and a lock-free SPSC ring buffer;
 - an async TypeScript service over shared entities (stock reservations),
-  whose races happen at its `await`s.
+  whose races happen at its `await`s, and the same service on Postgres,
+  where they happen between transactions under each isolation level.
 
 Each has planted bugs that must keep failing in CI.
 
@@ -69,6 +70,8 @@ not say "false" rather than "too hard"; a counterexample does.
 | **Lost update across an `await`** (reservations: a compare-and-set's failure ignored) | — | ❌ rejects `await` | — | ✅ in a hand-written step model | ✅ with fast-check's scheduler, in ~8 cases; an ordinary test missed it in 20 of 20 runs |
 | **Order of writes across `await`s** (reservations: reservation written before the stock is taken; a `cancel` in between) | — | ❌ | — | ✅ in the model | ✅ with the scheduler; an ordinary test missed it in 20 of 20 runs |
 | **Half-done update on failure** (reservations: a declined payment keeps the stock) | — | ❌ | — | ✅ | ✅ any test |
+| **Lost update between transactions** (naive SQL `reserve` at read committed) | — | — | — | ✅ in a model of the isolation levels | ✅ fast-check's scheduler on real Postgres, within ~4 cases |
+| **Write skew** (a per-customer quota under snapshot isolation, Postgres's repeatable read) | — | — | — | ✅ in the model | ✅ on real Postgres, within ~2–17 cases |
 | **Hang, non-termination** (`Isqrt(MaxUint32)` in Go wraps and loops) | ✅ found, as the overflow behind it; Verus and Lean also prove termination | — | — | — | 🟡 only with timeouts, and a hung goroutine cannot be stopped |
 | **Input outside the model** (`0.5`, `2**53`, `NaN` in TypeScript) | n/a | ❌ outside the model by design | — | 🟡 real semantics, if the bounds include them | 🟡 if the generator makes them (not yet measured: task Tqv6zk) |
 | **Wrong spec** (the spec does not say what was meant) | ❌ no tool catches it | ❌ | ❌ | ❌ | 🟡 a second, independent statement of intent |
@@ -153,6 +156,7 @@ What this shows, and what else was seen:
 | Shared state behind locks | Verus, Gobra | Both reject the race that `go test -race` and tests miss. |
 | Lock-free code, memory orderings | loom | No verifier tried here can state a memory ordering. loom is exhaustive, but only for the scenario it is given. |
 | Async TypeScript over shared entities | fast-check's scheduler, plus a tla-ts step model where exhaustiveness is worth a second copy | No verifier tried accepts `await`. Ordinary tests missed both races; the scheduler found them in a few cases on the real code. Prove only the pure core, in its own module. |
+| Transactions on a shared database | fast-check's scheduler against the real database, per isolation level; a model of the isolation levels for an exhaustive search | Both found lost updates at read committed and write skew at repeatable read, and nothing at serializable or with row locks. The model also models the database: its serializable level is not Postgres's. |
 | State machines, reducers, protocols in TypeScript | tla-ts | No annotations, runs the real code, gives a minimal trace. Bounds are small by default. |
 | TypeScript that must be correct for all inputs | LemmaScript, with care | Contracts sit in the TypeScript, but the proof is about integers and plain objects; guard the inputs at run time. |
 | Go beyond small functions | Nothing tried was good enough | Gobra could not verify a slice of structs with invariants; rapid was the only working check of `IntervalSet` in Go. |

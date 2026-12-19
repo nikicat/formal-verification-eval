@@ -491,6 +491,16 @@ runs the model in Node and the real handlers in lockstep, and fails when
 they disagree (`node demo/conformance.ts` shows it catching a bug planted
 on only one side). See [EVALUATION.md](EVALUATION.md#async-typescript-shared-entities).
 
+`ts/src/orders.ts` is the same service on Postgres, where the races are
+between transactions. `reserve` comes naive (read, decide, write back) or
+locking (a row lock and a conditional `update`). `make ts-db` starts
+Postgres in a container, and `make ts-db-check` runs each style under each
+isolation level with fast-check's scheduler, one connection per
+transaction. The naive style loses updates at read committed and breaks
+the per-customer quota by write skew at repeatable read. `orders.tla.ts`
+models the isolation levels and finds the same, and `make ts` checks it
+per configuration.
+
 ## Property-based testing
 
 `pbt/properties.rs` has the specs of `src/` as proptest properties, each
@@ -584,6 +594,11 @@ ts/src/reservations.test.ts      runs it against the real code (node --test)
 ts/src/reservations.tla.ts       the tla-ts model: one step per await, three handlers
 ts/src/reservations.conformance.ts  runs that model and the code in lockstep: catches drift
 ts/demo/reservations.*.ts        the three planted bugs, in code and in the model
+ts/src/orders.ts                 the reservations in Postgres transactions, naive or locking
+ts/src/orders.check.ts           the scheduler property against Postgres, one connection per transaction
+ts/src/orders.tla.ts             the tla-ts model of it under each isolation level
+ts/scripts/orders-models.sh      checks that model once per configuration and invariant
+ts/demo/orders.ts                runs the Postgres property per style and isolation level (make ts-db-check)
 ts/demo/                         the same, with the planted bug: expected to fail
 ts/Axioms.lean                   the axiom check run by `make ts`
 ts/scripts/vendor.sh             fetches LemmaScript and Velvet, pinned, into ts/.vendor/
@@ -650,6 +665,8 @@ TypeScript needs Node 26 and elan. `make ts-setup` fetches LemmaScript and
 Velvet at pinned commits into `ts/.vendor/`, the npm packages, and
 Mathlib's cache for `ts/` (its own Lean version, v4.35.0), and Dafny's
 release build into `~/.local/share/dafny/` (needs `gh`); then `make ts`.
+`make ts-db-check` needs Postgres: `make ts-db` runs it in a container
+(Docker, or `CONTAINER=podman`), and `make ts-db-stop` stops it.
 
 ## CI
 
@@ -682,7 +699,8 @@ release build into `~/.local/share/dafny/` (needs `gh`); then `make ts`.
   (tests and the scheduler property, type check, the generated Lean and
   Dafny are fresh, no `sorry`, the Dafny proofs, the tla-ts models) and
   `make ts-demo-check` (every planted bug is still found, by each tool
-  that should find it).
+  that should find it), and `make ts-db-check` against a Postgres service
+  container (each isolation level allows exactly the anomalies it should).
 
 To bump Aeneas, pick a commit that has a
 [nightly release](https://github.com/AeneasVerif/aeneas/releases), set it in
