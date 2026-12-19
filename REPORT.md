@@ -16,8 +16,8 @@ claim goes beyond what was measured, it says so. As of December 2026.
 |---|---|---|---|
 | **Proof over an extracted model** | Aeneas + Lean (Rust), LemmaScript → Lean (TypeScript) | The code is translated into a pure functional model; you prove theorems about the model in an interactive prover, step by step with tactics. | A separate Lean file, about generated code |
 | **Auto-active verification (SMT)** | Verus (Rust), Gobra (Go), LemmaScript → Dafny (TypeScript) | Contracts, loop invariants and hints are annotations on the code; an SMT solver (Z3) discharges the obligations. You add hints where it gets stuck. | On the code itself, or next to it |
-| **Bounded exhaustive exploration** | loom (Rust threads), tla-ts (TypeScript state machines) | Every interleaving, or every sequence of actions, within a bound you choose, against assertions or invariants. | A test or model file |
-| **Property-based testing: the baseline** | proptest, Plausible (Lean), rapid and Go's fuzzer | Random (or coverage-guided) inputs against executable properties. | A test file |
+| **Bounded exhaustive exploration** | loom (Rust threads), tla-ts (TypeScript state machines and async protocols) | Every interleaving, or every sequence of actions, within a bound you choose, against assertions or invariants. | A test or model file |
+| **Property-based testing: the baseline** | proptest, Plausible (Lean), rapid and Go's fuzzer; fast-check with its scheduler for async TypeScript | Random (or coverage-guided) inputs against executable properties. | A test file |
 
 The code they were tried on, from simple to hard:
 - three small functions: `isqrt`, `lower_bound`, `insert_sorted`;
@@ -25,7 +25,9 @@ The code they were tried on, from simple to hard:
 - Barrett and Montgomery reduction (nonlinear and modular arithmetic);
 - a binary search tree that writes through `&mut`;
 - twelve idiomatic Rust snippets (iterator chains, `?`, closures);
-- a sorted collection behind a lock, and a lock-free SPSC ring buffer.
+- a sorted collection behind a lock, and a lock-free SPSC ring buffer;
+- an async TypeScript service over shared entities (stock reservations),
+  whose races happen at its `await`s.
 
 Each has planted bugs that must keep failing in CI.
 
@@ -42,6 +44,7 @@ Each has planted bugs that must keep failing in CI.
 | Idiomatic code | 🟡 4 of 12 Rust idioms as written | ✅ 9 of 12 | 🟡 | 🟡 pdd-kit's stricter rules refused it | ✅ | ✅ | ✅ |
 | Deep math (modular, `ZMod`) | ✅ | 🟡 sliced for Z3 | — | — | ❌ | ❌ | 🟡 finds bugs, proves nothing |
 | Concurrency, locks | ❌ single-threaded model | ✅ | ✅ | ❌ | ✅ | 🟡 steps split by hand | ❌ |
+| Async code (races at `await`) | — | — | — | ❌ rejects `await` | — | 🟡 skips async functions: a hand-written step model | ✅ fast-check's scheduler, on the real code (random, not exhaustive) |
 | Memory orderings | ❌ | ❌ cannot state them | ❌ (Go has none weaker) | ❌ | ✅ only one | ❌ | ❌ |
 | Trusted base | small: Lean kernel + translation + `std` models | Verus + Z3 + vstd | Gobra + Viper + Z3 | lsc + its JS model + Lean or Dafny/Z3 | loom's memory model | the TS→TLA+ translation, the TLC port | the generator |
 
@@ -63,6 +66,9 @@ not say "false" rather than "too hard"; a counterexample does.
 | **Race behind correct locks** (a writer slips between two locks) | ✅ Verus, Gobra; Aeneas cannot model threads | ❌ | — | — | ❌ a schedule, not an input; `go test -race` misses it too |
 | **Protocol ordering** (SPSC `EarlyTail`) | ✅ Verus, by ownership of a ghost token, in a transcription | ❌ | ✅ | 🟡 would need a hand-made step model | ❌ |
 | **Weak memory ordering** (SPSC `RelaxedTail`) | ❌ Verus's atomics are sequentially consistent | ❌ | ✅ **the only one** | ❌ | ❌; a stress test on x86 never sees it |
+| **Lost update across an `await`** (reservations: a compare-and-set's failure ignored) | — | ❌ rejects `await` | — | ✅ in a hand-written step model | ✅ with fast-check's scheduler, in ~8 cases; an ordinary test missed it in 20 of 20 runs |
+| **Order of writes across `await`s** (reservations: reservation written before the stock is taken; a `cancel` in between) | — | ❌ | — | ✅ in the model | ✅ with the scheduler; an ordinary test missed it in 20 of 20 runs |
+| **Half-done update on failure** (reservations: a declined payment keeps the stock) | — | ❌ | — | ✅ | ✅ any test |
 | **Hang, non-termination** (`Isqrt(MaxUint32)` in Go wraps and loops) | ✅ found, as the overflow behind it; Verus and Lean also prove termination | — | — | — | 🟡 only with timeouts, and a hung goroutine cannot be stopped |
 | **Input outside the model** (`0.5`, `2**53`, `NaN` in TypeScript) | n/a | ❌ outside the model by design | — | 🟡 real semantics, if the bounds include them | 🟡 if the generator makes them (not yet measured: task Tqv6zk) |
 | **Wrong spec** (the spec does not say what was meant) | ❌ no tool catches it | ❌ | ❌ | ❌ | 🟡 a second, independent statement of intent |
@@ -121,7 +127,7 @@ What this shows, and what else was seen:
 
 | Kind of drift | Where it bites | What prevents it here |
 |---|---|---|
-| **Proof is about a copy of the code** | Verus's copy of the three functions (`verus/lib.rs`), Verus's SPSC transcription, any hand-written TLA+ model | Nothing checks a transcription. Annotate the shipped file instead: `src/interval_set.rs` is one source that cargo, Verus and Aeneas all build. Not possible where the tool lacks a model, as for atomics with orderings. |
+| **Proof is about a copy of the code** | Verus's copy of the three functions (`verus/lib.rs`), Verus's SPSC transcription, the tla-ts model of the async reservation service, any hand-written TLA+ model | Nothing checks a transcription. Annotate the shipped file instead: `src/interval_set.rs` is one source that cargo, Verus and Aeneas all build. Not possible where the tool lacks a model, as for atomics with orderings. |
 | **Generated model is stale** | Aeneas's `Funs.lean`, LemmaScript's `.def.lean` and `.dfy.gen` | CI regenerates and diffs against the checked-in copy (`make check-fresh`, `make ts`). |
 | **The tool's model of the library or the language** | Aeneas's `Vec::insert` is stricter than Rust's; vstd's `count` is too weak to use; LemmaScript's `number`, array reads and objects are not JavaScript's | Not caught by any check. Known only by reading the model, and recorded in EVALUATION.md. |
 | **Escape hatches** | `sorry`, `assume`, `external_body`, `trusted`, `{:axiom}`, … | `make check-trusted` rejects them in all verified code, in all languages. |
@@ -140,6 +146,7 @@ What this shows, and what else was seen:
 | Generic code over `T: Ord` | Lean | Mathlib's order theory carries over; Verus needed the order laws proved first. |
 | Shared state behind locks | Verus, Gobra | Both reject the race that `go test -race` and tests miss. |
 | Lock-free code, memory orderings | loom | No verifier tried here can state a memory ordering. loom is exhaustive, but only for the scenario it is given. |
+| Async TypeScript over shared entities | fast-check's scheduler, plus a tla-ts step model where exhaustiveness is worth a second copy | No verifier tried accepts `await`. Ordinary tests missed both races; the scheduler found them in a few cases on the real code. Prove only the pure core, in its own module. |
 | State machines, reducers, protocols in TypeScript | tla-ts | No annotations, runs the real code, gives a minimal trace. Bounds are small by default. |
 | TypeScript that must be correct for all inputs | LemmaScript, with care | Contracts sit in the TypeScript, but the proof is about integers and plain objects; guard the inputs at run time. |
 | Go beyond small functions | Nothing tried was good enough | Gobra could not verify a slice of structs with invariants; rapid was the only working check of `IntervalSet` in Go. |
@@ -169,6 +176,10 @@ whose correctness is not a property of the code alone.
     the length of its Lean proof.
   - **pdd-kit** adds checks that close the model gaps, but refuses
     idiomatic code, and it is heavy to run.
+  - **For async code over shared state**, nothing verifies the code as
+    written. fast-check's scheduler finds races at `await`s on the real
+    code, in a few cases each. A tla-ts model of the protocol, one step
+    per `await`, is exhaustive but must be kept in step by hand.
 
 ## PBT as the baseline
 
@@ -179,7 +190,7 @@ whose correctness is not a property of the code alone.
 | Speed | milliseconds to the first failure | seconds to minutes per check |
 | Knowledge needed | where the bugs are likely to be, to write the generator | none about the bug; a lot about the tool |
 | Output | a minimal counterexample | a failing proof step (not always "false" rather than "too hard") |
-| Concurrency | out of reach (a schedule, not an input) | locks: yes; memory orderings: loom only |
+| Concurrency | threads: out of reach (a schedule, not an input); `await`s: fast-check's scheduler makes the schedule an input | locks: yes; memory orderings: loom only; `await`s: only as a hand-written model |
 
 - **PBT is the right first step everywhere.** It found most bugs in the
   first ~20 cases, its counterexamples point at the same line as a
@@ -200,8 +211,10 @@ whose correctness is not a property of the code alone.
 
 1. **Start with PBT, with two generators**: a uniform one and one with
    small values and edge values. It is cheap, and it finds most bugs.
-2. **Add a bounded exhaustive check for anything with state or threads**:
-   loom for Rust threads, tla-ts for TypeScript state machines.
+2. **Add a check of the interleavings for anything with state, threads or
+   `await`s**: loom for Rust threads; fast-check's scheduler for async
+   TypeScript; tla-ts for TypeScript state machines, or for an async
+   protocol as a step model.
 3. **Verify where a missed bug is expensive**, choosing by the kind of
    code, as in the applicability table:
    - SMT tools (Verus, Dafny) for code and invariants;
