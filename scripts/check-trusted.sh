@@ -34,13 +34,13 @@ check Lean '\bsorry\b|\badmit\b|^\s*axiom\b|\bnative_decide\b|\bimplemented_by\b
 
 # LemmaScript (TypeScript): `//@ assume` and `//@ havoc` add facts, `//@ extern`
 # and `//@ skip` take a function on trust; and the hand-written Lean, as above.
-check LemmaScript '//@\s*(assume|havoc|autohavoc|extern|skip)\b' ts/src/intervalSet.ts
+check LemmaScript '//@\s*(assume|havoc|autohavoc|extern|skip)\b' ts/src/intervalSet.ts ts/src/stock.ts
 check Lean '\bsorry\b|\badmit\b|^\s*axiom\b|\bnative_decide\b|\bimplemented_by\b|@\[extern' \
 	ts/src/intervalSet.spec.lean ts/src/intervalSet.proof.lean
 
 # Dafny (the LemmaScript Dafny backend's proof file): assumed facts, axioms,
 # bodies skipped or swapped.
-check Dafny '\bassume\b|\{:axiom\}|\{:verify\s+false\}|\{:extern\b|\{:only\b' ts/src/intervalSet.dfy
+check Dafny '\bassume\b|\{:axiom\}|\{:verify\s+false\}|\{:extern\b|\{:only\b' ts/src/intervalSet.dfy ts/src/stock.dfy
 
 [ $status -eq 0 ] && echo "check-trusted: no escape hatches in the verified code"
 exit $status

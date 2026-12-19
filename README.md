@@ -468,6 +468,26 @@ finds it in two steps, and the proof of `src/` breaks on it at the same
 fact as in Lean and Verus, in both backends. `make ts` and `make ts-demo` run them. pdd-kit's
 own checks refuse the file; see [EVALUATION.md](EVALUATION.md).
 
+## Async TypeScript
+
+`ts/src/reservations.ts` is a stock-reservation service over an async
+store: `reserve` and `cancel` race at their `await`s on shared items and
+reservations. It is checked three ways:
+- **fast-check's scheduler** runs the real code and chooses when every
+  store and payment call takes effect and returns
+  (`reservations.check.ts`, run by `npm test`);
+- **tla-ts** checks `reservations.tla.ts`, a hand-written model with one
+  step per `await`, for every order of three handlers' steps (tla-ts
+  skips async functions, so it cannot check the code itself);
+- **LemmaScript** (Dafny) proves the pure step in `stock.ts` (it rejects
+  `await`).
+
+`ts/demo/reservations.*.ts` plant three bugs: a lost update, a reservation
+written too early, and a missing compensation. `node demo/reservations.ts`
+shows that the scheduler finds all three and an ordinary sequential test
+only the last. `ts/demo/reservations.*.tla.ts` are the model with the
+same bugs. See [EVALUATION.md](EVALUATION.md#async-typescript-shared-entities).
+
 ## Property-based testing
 
 `pbt/properties.rs` has the specs of `src/` as proptest properties, each
@@ -554,6 +574,12 @@ ts/src/intervalSet.dfy.gen       generated from it by lsc for Dafny: do not edit
 ts/src/intervalSet.dfy           the same, with the hand-written Dafny proof
 ts/src/intervalSet.tla.ts        the tla-ts model: every sequence of inserts, against a bitmap
 ts/src/intervalSet.test.ts       its unit tests (node --test)
+ts/src/reservations.ts           an async reservation service over shared entities
+ts/src/stock.ts                  its pure step, proved with LemmaScript (Dafny)
+ts/src/reservations.check.ts     the fast-check scheduler property, for the code and the demos
+ts/src/reservations.test.ts      runs it against the real code (node --test)
+ts/src/reservations.tla.ts       the tla-ts model: one step per await, three handlers
+ts/demo/reservations.*.ts        the three planted bugs, in code and in the model
 ts/demo/                         the same, with the planted bug: expected to fail
 ts/Axioms.lean                   the axiom check run by `make ts`
 ts/scripts/vendor.sh             fetches LemmaScript and Velvet, pinned, into ts/.vendor/
@@ -649,9 +675,10 @@ release build into `~/.local/share/dafny/` (needs `gh`); then `make ts`.
 
 - **TypeScript (LemmaScript, tla-ts)**: the npm packages and
   `ts/scripts/vendor.sh` and Dafny, then `lean-action` on `ts/`, `make ts`
-  (tests, type check, the generated Lean and Dafny are fresh, no `sorry`,
-  the Dafny proof, the tla-ts model)
-  and `make ts-demo-check`.
+  (tests and the scheduler property, type check, the generated Lean and
+  Dafny are fresh, no `sorry`, the Dafny proofs, the tla-ts models) and
+  `make ts-demo-check` (every planted bug is still found, by each tool
+  that should find it).
 
 To bump Aeneas, pick a commit that has a
 [nightly release](https://github.com/AeneasVerif/aeneas/releases), set it in

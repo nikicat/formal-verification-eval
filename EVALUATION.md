@@ -11,6 +11,9 @@ Three verification toolchains, applied to the same code:
 - **TypeScript:** the interval set again, proved with LemmaScript's Lean
   backend (the TypeScript backend of pdd-kit) and model-checked with
   tla-ts (see below).
+- **Async TypeScript:** a reservation service over shared entities, with
+  races at its `await`s, checked with fast-check's scheduler and a tla-ts
+  model (see below).
 - **Checks:** every toolchain runs in CI, and each has a demo with the
   original bugs that must keep failing.
 
@@ -27,6 +30,7 @@ as of December 2026.
 | [LemmaScript](https://github.com/midspiral/LemmaScript) | TypeScript | Specs are `//@` comments; `lsc` translates the file into Lean (Velvet 2) or Dafny; you prove the obligations. | 0.6.23, Lean v4.35.0 |
 | [pdd-kit](https://github.com/githubnext/pdd-kit) | Rust, TypeScript, C, C#, Lean | An agent workflow around Verus, LemmaScript, Pulse and TLA+, plus checks of what each one trusts. | `9cd3dc5` (source), tools only |
 | [tla-ts](https://github.com/aidenybai/tla-ts) | TypeScript | Translates the code into TLA+ and model-checks it, within bounds. | 0.0.22 |
+| [fast-check](https://fast-check.dev) | TypeScript | Property-based testing; its scheduler controls the order in which promises resolve. | 4.11.0 |
 
 ## Results
 
@@ -517,6 +521,95 @@ contracts name and the tests run. Three tools check this one file:
   an unrelated npm package that happens to be called `lsc`. The Makefile
   calls `npx --no-install`.
 
+## Async TypeScript: shared entities
+
+`ts/src/reservations.ts` is a stock-reservation service written as a
+service handler usually is: `reserve` and `cancel` work on shared items
+and reservations through an async store, and every store or payment call
+is an `await`. JavaScript runs one handler at a time, so a race can only
+happen at an `await`: while one handler is suspended there, others run.
+Two rules keep the shared entities consistent:
+- stock changes only by a compare-and-set on the item's version, retried
+  on conflict;
+- a reservation is added and taken out by one atomic call each.
+
+The invariant: once no handler is running, each item's stock plus its
+reservations is what it started with, and stock is never negative.
+`ts/demo/` plants three bugs, each in its own copy:
+- **`lostUpdate`**: the compare-and-set's result is ignored, as if its
+  retry loop had been dropped. A concurrent change is lost.
+- **`reservationFirst`**: the reservation is written before the stock is
+  taken. Sequentially this is correct. But a `cancel` that runs in
+  between gives back stock that was never taken, and then the `reserve`
+  fails.
+- **`noCompensation`**: a declined payment does not put the stock back. A
+  plain bug, not a concurrency bug.
+
+Three tools were tried on it:
+- **fast-check's scheduler** (`fc.scheduler()`) runs the real code. Every
+  store and payment call goes through it, and fast-check chooses when
+  each call takes effect and when each `await` returns. The property
+  (`reservations.check.ts`) starts a batch of up to four `reserve` and
+  `cancel` calls together, then checks the invariant once all have
+  settled. The same property can also run the calls one after another,
+  as an ordinary test would.
+- **tla-ts** skips async functions ("tla-ts calls no reserve: it is
+  async"). So `reservations.tla.ts` is a transcription: each handler is a
+  state machine with one step per `await`, three handlers at once, every
+  handler kind, id and quantity, every payment outcome, and every order
+  of their steps.
+- **LemmaScript** rejects any file with an `await` in it ("Unsupported
+  expression: await store.getItem(sku)"; a `for (;;)` loop is refused
+  too). Only the pure step, `adjusted` in `ts/src/stock.ts`, can be
+  proved. Dafny proves it with no hand-written proof.
+
+| Bug | Ordinary test (calls in sequence) | fast-check, scheduler | tla-ts model |
+|---|---|---|---|
+| `lostUpdate` | **missed**, 0 of 20 runs | 20/20 runs, median ~8 cases | found, 11-state trace (two reserves), ~22 s |
+| `reservationFirst` | **missed**, 0 of 20 runs | 20/20 runs, median ~6 cases | found, 9-state trace (a reserve and a cancel), ~18 s |
+| `noCompensation` | 20/20 runs, ~2 cases | 20/20 runs, ~3 cases | found, 5-state trace (one declined reserve), ~2 s |
+| Fixed code | passes | 2 000 cases pass in ~1.5 s | 21 267 distinct states, no violation, ~27 s |
+| What runs | the real code | the real code | a hand-written model of it |
+| Written for it | — | a 76-line property, shared by both | a 78-line model, and a copy per planted bug |
+
+- **The scheduler is the loom of async TypeScript.** It runs the shipped
+  code, needs no model, and shrinks a failure to a readable schedule. For
+  `reservationFirst` the schedule reads: `addReservation("r2")` takes
+  effect, the cancel's `takeReservation("r2")` takes it back and returns
+  the stock, then the reserve finds too little stock and fails. Unlike
+  loom, its search is random, not exhaustive: a pass says that these
+  orders were tried, not that all were.
+- **Where the scheduler decides matters.** `s.scheduleFunction(f)` calls
+  `f` at once and delays only its result. On the store, that would make
+  every write take effect in the order the handlers made it, so only the
+  resumption order would vary. The property wraps each call so that the
+  scheduler decides when it takes effect and when its result returns, as
+  with a database call. With `scheduleFunction`, all three bugs were
+  still found here, but a bug that needs a write to land late would not
+  be.
+- **Ordinary tests miss both concurrency bugs, every time.** Run one
+  after another, the same calls with the same property catch only
+  `noCompensation`.
+- **tla-ts is exhaustive, but only about the model.** It checks every
+  order of every step of three handlers, so a pass is a guarantee within
+  those bounds, which the scheduler cannot give. But the model is a
+  second copy of the logic, kept in step by hand. Nothing checks that
+  `reservations.tla.ts` still matches `reservations.ts`. Each planted bug
+  needed its own hand-made copy of the model, and planting a bug in the
+  code alone leaves the model green. This is the drift that the SPSC
+  transcription in Verus has. Tying the model to the code, by replaying
+  the model's traces against the real code under the scheduler, was not
+  tried.
+- **Verification of the async code itself is out of reach for the tools
+  here.** LemmaScript and tla-ts both stop at `await`. What can be proved
+  is the pure core, which is easy to prove precisely because it holds no
+  race. Keeping it in a module of its own (`stock.ts`) is forced by the
+  tool, and it is good design anyway.
+- **Out of scope here:** races across processes (two service instances
+  on one database), which bring in the database's isolation level;
+  cancellation by `AbortSignal`; and timeouts. The in-memory store makes
+  each call atomic, as a single-row database operation is.
+
 ## Property-based testing
 
 How much of what the proofs found would property-based testing (PBT) have
@@ -718,6 +811,10 @@ longer says what was meant; that takes review.
   checked by Lean's kernel, specs can use Mathlib, and the code can be tied
   to an existing formalization (as in Microsoft's verification of SymCrypt).
   Expect sequential, safe Rust only, and more proof work.
+- **Async TypeScript over shared state:** fast-check's scheduler on the
+  real code, in CI; a tla-ts or TLA+ model of the protocol where an
+  exhaustive search is worth a second copy to maintain; LemmaScript for
+  the pure core, kept in its own module.
 - **TypeScript:** tla-ts first, for any logic with state: it needs no
   annotations, runs the real code and gives a minimal trace, though only
   within its bounds. For a proof, LemmaScript, knowing that its model of

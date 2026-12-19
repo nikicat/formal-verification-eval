@@ -27,8 +27,8 @@
 #
 # TypeScript, ts/ (see README, "TypeScript"):
 #   make ts-setup  fetch LemmaScript and Velvet (pinned), npm packages, Mathlib's cache
-#   make ts        tests, type check, the LemmaScript proofs (Lean, Dafny), the tla-ts model
-#   make ts-demo   ts/demo, the planted interval-set bug: expected to fail
+#   make ts        tests, type check, the LemmaScript proofs (Lean, Dafny), the tla-ts models
+#   make ts-demo   ts/demo, the planted interval-set and reservation bugs: expected to fail
 
 # For CI:
 #   make check-fresh       the checked-in generated Lean matches the Rust code
@@ -36,7 +36,7 @@
 #   make verus-demo-check  the same, for Verus
 #   make gobra-demo-check  the same, for Gobra
 #   make loom-demo-check   loom still reports both planted bugs of spsc/
-#   make ts-demo-check     tla-ts and the Lean proof still reject ts/demo
+#   make ts-demo-check     every tool still finds each bug planted in ts/demo
 #   make check-trusted     no verifier escape hatches (trusted, assume, sorry…) in verified code
 
 export PATH := $(HOME)/.elan/bin:$(PATH)
@@ -171,6 +171,7 @@ TS_LAKE := cd ts && lake
 TS_NPX := cd ts && npx --no-install
 DAFNY_VERSION := 4.11.0
 DAFNY_DIR ?= $(HOME)/.local/share/dafny/$(DAFNY_VERSION)/dafny
+TS_RESERVATION_BUGS := lostUpdate reservationFirst noCompensation
 TS_DAFNY := cd ts && PATH="$(DAFNY_DIR):$$PATH" npx --no-install lsc check --backend=dafny
 
 ts-setup:
@@ -188,6 +189,7 @@ ts:
 	$(TS_NPX) lsc gen --backend=lean demo/intervalSet.ts
 	$(TS_NPX) lsc gen --backend=dafny src/intervalSet.ts
 	$(TS_NPX) lsc gen --backend=dafny demo/intervalSet.ts
+	$(TS_NPX) lsc gen --backend=dafny src/stock.ts
 	@git diff --exit-code -- ts/src ts/demo || \
 	  { echo "ts: generated Lean or Dafny is stale; run 'make ts' and commit" >&2; exit 1; }
 	$(TS_LAKE) build
@@ -195,7 +197,9 @@ ts:
 	  (! grep -q sorryAx) || \
 	  { echo "ts: a proof depends on sorry" >&2; exit 1; }
 	$(TS_DAFNY) src/intervalSet.ts
+	$(TS_DAFNY) src/stock.ts
 	$(TS_NPX) tla src/intervalSet.tla.ts
+	$(TS_NPX) tla src/reservations.tla.ts
 
 # Expected to fail: tla-ts finds a two-step trace, and the proof of src/ does
 # not go through on demo/.
@@ -203,6 +207,9 @@ ts-demo:
 	-$(TS_NPX) tla demo/intervalSet.tla.ts 2>&1 | sed -n '/^Error/,/^[0-9]* states generated/p'
 	-$(TS_LAKE) build Demo 2>&1 | grep -A8 '^error: demo'
 	-$(TS_DAFNY) demo/intervalSet.ts 2>&1 | grep -A3 'Error:'
+	-cd ts && node demo/reservations.ts
+	-for b in $(TS_RESERVATION_BUGS); do echo "-- $$b"; \
+	  ($(TS_NPX) tla demo/reservations.$$b.tla.ts) 2>&1 | sed -n '/^Error/,/^[0-9]* states generated/p'; done
 	rm -f ts/demo/*_TTrace_*
 
 ts-demo-check:
@@ -212,3 +219,9 @@ ts-demo-check:
 	  echo "ts demo: $$n Lean errors (expected at least 1)"; test "$$n" -ge 1
 	@n=$$($(TS_DAFNY) demo/intervalSet.ts 2>&1 | grep -c 'Error:'); \
 	  echo "ts demo: $$n Dafny errors (expected 1)"; test "$$n" -eq 1
+	@cd ts && node demo/reservations.ts >/dev/null && \
+	  echo "ts demo: fast-check's scheduler finds every reservation bug"
+	@for b in $(TS_RESERVATION_BUGS); do \
+	  ($(TS_NPX) tla demo/reservations.$$b.tla.ts) 2>&1 | grep -q 'Invariant conserved is violated' || \
+	  { echo "ts demo: tla-ts misses $$b" >&2; rm -f ts/demo/*_TTrace_*; exit 1; }; done; \
+	  rm -f ts/demo/*_TTrace_*; echo "ts demo: tla-ts finds every reservation bug"
