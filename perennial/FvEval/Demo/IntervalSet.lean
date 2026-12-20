@@ -111,45 +111,73 @@ theorem wp_firstEndingAtOrAfter (s : GoSlice) (rs : List Range) (dq : DFrac) (x 
     have hhin := snat_eq (x := hi) (by omega)
     refine ⟨Hinv.1, by omega, Hinv.2.2.2.1, fun k q hk hq => Hinv.2.2.2.2 k q (by omega) hq⟩
 
--- Load `rs[j0].Lo` (or `.Hi`) in `InsertRange`'s merge loop: discharge the
--- bounds check with `Hm` and `hjl`, compute the field address, load.
-set_option hygiene false in
-local macro "load_j0_Lo" : tactic => `(tactic| (
-  simp only [Hm.1, hjl, _root_.and_self, ↓reduceIte]; wp_pure
-  wp_apply wp_load_elem_Lo s (sint.Z j0) rs dq q Hm.1 $$ [Hs] with Hs
-  (iframe; ipureintro; exact Hq_lookup)))
-set_option hygiene false in
-local macro "load_j0_Hi" : tactic => `(tactic| (
-  simp only [Hm.1, hjl, _root_.and_self, ↓reduceIte]; wp_pure
-  wp_apply wp_load_elem_Hi s (sint.Z j0) rs dq q Hm.1 $$ [Hs] with Hs
-  (iframe; ipureintro; exact Hq_lookup)))
+/-! ## `splice`: `rs[:i] ++ mid ++ rs[j:]` -/
 
--- The rest of `InsertRange` after its merge loop, the same from both of the
--- loop's exits: `hend` says no range kept after `j0` starts at or before `b`.
-set_option hygiene false in
-local macro "post_merge" : tactic => `(tactic| (
-  obtain ⟨hij, hjlen, -⟩ := Hm.2
-  have hn : sint.Z (i0 + W64 1 + s.len - j0) = sint.Z i0 + 1 + sint.Z s.len - sint.Z j0 := by word
-  wp_apply (wp_slice_make2 (V := Range) (i0 + W64 1 + s.len - j0)) as %res ⟨Hres, -⟩
+/-- `splice`'s length, `i + len(mid) + len(rs) - j`, without overflow. -/
+theorem sint_splice_len {i l n j : w64} (h1 : 0 ≤ sint.Z i) (h2 : sint.Z i ≤ sint.Z j)
+    (h3 : sint.Z j ≤ sint.Z n) (h4 : sint.Z n < 2 ^ 40) (h5 : 0 ≤ sint.Z l) (h6 : sint.Z l < 2 ^ 40) :
+    sint.Z (i + l + n - j) = sint.Z i + sint.Z l + sint.Z n - sint.Z j := by word
+
+/-- The middle copy loop's index `i + k`, without overflow. -/
+theorem sint_add_idx {i k : w64} (h1 : 0 ≤ sint.Z i) (h2 : sint.Z i < 2 ^ 40)
+    (h3 : 0 ≤ sint.Z k) (h4 : sint.Z k < 2 ^ 40) :
+    sint.Z (i + k) = sint.Z i + sint.Z k := by word
+
+/-- The last copy loop's index `k - j + i + len(mid)`, without overflow. -/
+theorem sint_shift_by {k j i l : w64} (h1 : 0 ≤ sint.Z i) (h2 : sint.Z i ≤ sint.Z j)
+    (h3 : sint.Z j ≤ sint.Z k) (h4 : sint.Z k < 2 ^ 40) (h5 : 0 ≤ sint.Z l) (h6 : sint.Z l < 2 ^ 40) :
+    sint.Z (k - j + i + l) = sint.Z k - sint.Z j + sint.Z i + sint.Z l := by word
+
+/-- Indexing `rs[:i] ++ ms ++ rs[j:]`. -/
+theorem getElem?_splice (rs ms : List Range) {i : Nat} (j : Nat) (hi : i ≤ rs.length) (n : Nat) :
+    (rs.take i ++ ms ++ rs.drop j)[n]? =
+      if n < i then rs[n]? else if n < i + ms.length then ms[n - i]? else rs[n - i - ms.length + j]? := by
+  have htl : (rs.take i).length = i := by simp; omega
+  by_cases h1 : n < i
+  · rw [List.append_assoc, List.getElem?_append_left (by omega), List.getElem?_take]; simp [h1]
+  · rw [List.append_assoc, List.getElem?_append_right (by omega), htl]
+    by_cases h2 : n < i + ms.length
+    · rw [List.getElem?_append_left (by omega)]; simp [h1, h2]
+    · rw [List.getElem?_append_right (by omega), List.getElem?_drop]; simp only [h1, h2, ite_false]
+      congr 1; omega
+
+theorem wp_splice (s : GoSlice) (rs : List Range) (dq : DFrac) (m : GoSlice) (ms : List Range)
+    (dm : DFrac) (i j : w64) (hi : 0 ≤ sint.Z i) (hij : sint.Z i ≤ sint.Z j)
+    (hj : sint.Z j ≤ sint.Z s.len) (hmax : sint.Z s.len < 2 ^ 40) (hms : ms.length < 2 ^ 40) :
+    {{ isPkgInit (PROP := IProp GF) pkg ∗ s ↦*{dq} rs ∗ m ↦*{dm} ms }}
+      (App (App (App (App (Val (@! splice)) (Val #s)) (Val #i)) (Val #m)) (Val #j))
+    {{ (res : GoSlice), RET #res; s ↦*{dq} rs ∗ m ↦*{dm} ms ∗
+        res ↦* (rs.take (sint.nat i) ++ ms ++ rs.drop (sint.nat j)) }} := by
+  wp_start as ⟨Hs, Hm⟩
+  wp_auto
+  ihave %Hlen := ownSlice_len _ _ _ $$ Hs
+  ihave %Hmlen := ownSlice_len _ _ _ $$ Hm
+  have hlen' := snat_eq (x := s.len) Hlen.2
+  have hmlen' := snat_eq (x := m.len) Hmlen.2
+  have hml : sint.Z m.len < 2 ^ 40 := by omega
+  have hin := snat_eq (x := i) hi
+  have hjn := snat_eq (x := j) (by omega)
+  have hn := sint_splice_len (l := m.len) hi hij hj hmax Hmlen.2 hml
+  wp_apply (wp_slice_make2 (V := Range) (i + m.len + s.len - j)) as %res ⟨Hres, -⟩
   · ipureintro; omega
-  have hnn := snat_eq (x := i0 + W64 1 + s.len - j0) (by omega)
-  -- First copy loop: `res[k] = rs[k]` for `k < i0`.
+  have hnn := snat_eq (x := i + m.len + s.len - j) (by omega)
+  -- First loop: `res[k] = rs[k]` for `k < i`.
   ihave HI : (∃ (k : w64) (ws : List Range),
       "k" ∷ k_ptr ↦ k ∗ "Hres" ∷ res ↦* ws ∗
-      "%Hk" ∷ ⌜0 ≤ sint.Z k ∧ sint.Z k ≤ sint.Z i0 ∧
-        ws.length = sint.nat i0 + 1 + rs.length - sint.nat j0 ∧
-        ∀ m : Nat, m < sint.nat k → ws[m]? = rs[m]?⌝ : IProp GF) $$ [k Hres]
+      "%Hk" ∷ ⌜0 ≤ sint.Z k ∧ sint.Z k ≤ sint.Z i ∧
+        ws.length = sint.nat i + ms.length + rs.length - sint.nat j ∧
+        ∀ x : Nat, x < sint.nat k → ws[x]? = rs[x]?⌝ : IProp GF) $$ [k Hres]
   · iexists W64 0, _
     iframe
     ipureintro
-    refine ⟨by word, Hi.1, by rw [List.length_replicate]; omega, fun m hm => ?_⟩
-    simp only [show sint.nat (W64 0) = 0 by word] at hm; omega
+    refine ⟨by word, hi, by rw [List.length_replicate]; omega, fun x hx => ?_⟩
+    simp only [show sint.nat (W64 0) = 0 by word] at hx; omega
   wp_for HI
   wp_if_destruct
   · have hkn := snat_eq (x := k) Hk.1
-    have hki : sint.Z k < sint.Z i0 := by
+    have hki : sint.Z k < sint.Z i := by
       first
-      | (guard_hyp Hif :ₐ sint.Z k < sint.Z i0; exact Hif)
+      | (guard_hyp Hif :ₐ sint.Z k < sint.Z i; exact Hif)
       | exact of_decide_eq_true (go.intoVal_inj Hif)
     have hb1 : sint.Z k < sint.Z s.len := by omega
     simp only [Hk.1, hb1, _root_.and_self, ↓reduceIte]
@@ -168,99 +196,178 @@ local macro "post_merge" : tactic => `(tactic| (
     ipureintro
     have hk1 : sint.Z (k + W64 1) = sint.Z k + 1 := by word
     have hk1n := snat_eq (x := k + W64 1) (by omega)
-    refine ⟨by omega, by omega, by simp [Hk.2.2.1], fun m hm => ?_⟩
+    refine ⟨by omega, by omega, by simp [Hk.2.2.1], fun x hx => ?_⟩
     rw [List.getElem?_set]
-    by_cases hm' : sint.nat k = m
-    · subst hm'; simp [Hq_lookup]; omega
-    · simp only [hm', ite_false]; exact Hk.2.2.2 m (by omega)
-  · -- `res[i0] = Range{lo, hi}`
-    have hkn := snat_eq (x := k) Hk.1
-    have hki : ¬ sint.Z k < sint.Z i0 := by
+    by_cases hx' : sint.nat k = x
+    · subst hx'; simp [Hq_lookup]; omega
+    · simp only [hx', ite_false]; exact Hk.2.2.2 x (by omega)
+  · have hkn := snat_eq (x := k) Hk.1
+    have hki : ¬ sint.Z k < sint.Z i := by
       first
-      | (guard_hyp Hif :ₐ ¬ sint.Z k < sint.Z i0; exact Hif)
+      | (guard_hyp Hif :ₐ ¬ sint.Z k < sint.Z i; exact Hif)
       | exact fun h => Hif (by rw [decide_eq_true h])
-    ihave %Hws := ownSlice_len _ _ _ $$ Hres
-    have hb : sint.Z i0 < sint.Z res.len := by have := snat_eq (x := res.len) Hws.2; omega
     try (simp only [hki, decide_false, ↓reduceIte, _root_.decide_true]; wp_auto)
-    simp only [Hi.1, hb, _root_.and_self, ↓reduceIte]
-    wp_apply wp_store_slice_index res (sint.Z i0) ws ⟨lo, hi⟩ $$ [Hres] with Hres
-    · iframe; ipureintro; omega
-    have hki' : sint.Z k = sint.Z i0 := by omega
-    -- Second copy loop: `res[k - j0 + i0 + 1] = rs[k]` for `j0 <= k < len(rs)`.
+    have hki' : sint.Z k = sint.Z i := by omega
+    -- Second loop: `res[i + k] = mid[k]` for `k < len(mid)`.
     ihave HI : (∃ (k : w64) (ws : List Range),
         "k" ∷ k_ptr ↦ k ∗ "Hres" ∷ res ↦* ws ∗
-        "%Hk" ∷ ⌜sint.Z j0 ≤ sint.Z k ∧ sint.Z k ≤ sint.Z s.len ∧
-          ws.length = sint.nat i0 + 1 + rs.length - sint.nat j0 ∧
-          (∀ m : Nat, m < sint.nat i0 → ws[m]? = rs[m]?) ∧ ws[sint.nat i0]? = some ⟨lo, hi⟩ ∧
-          ∀ m : Nat, sint.nat j0 ≤ m → m < sint.nat k →
-            ws[m - sint.nat j0 + sint.nat i0 + 1]? = rs[m]?⌝ : IProp GF) $$ [k Hres]
-    · iexists j0, _
+        "%Hk" ∷ ⌜0 ≤ sint.Z k ∧ sint.Z k ≤ sint.Z m.len ∧
+          ws.length = sint.nat i + ms.length + rs.length - sint.nat j ∧
+          (∀ x : Nat, x < sint.nat i → ws[x]? = rs[x]?) ∧
+          ∀ x : Nat, x < sint.nat k → ws[sint.nat i + x]? = ms[x]?⌝ : IProp GF) $$ [k Hres]
+    · iexists W64 0, _
       iframe
       ipureintro
-      refine ⟨Int.le_refl _, by omega, by simp [Hk.2.2.1], fun m hm => ?_, ?_, fun m h1 h2 => by omega⟩
-      · rw [List.getElem?_set_ne (by omega)]; exact Hk.2.2.2 m (by omega)
-      · rw [List.getElem?_set_self (by omega)]
+      refine ⟨by word, Hmlen.2, Hk.2.2.1, fun x hx => Hk.2.2.2 x (by omega), fun x hx => ?_⟩
+      simp only [show sint.nat (W64 0) = 0 by word] at hx; omega
     wp_for HI
-    have hkn := snat_eq (x := k) (by omega)
     wp_if_destruct
-    · have hkl : sint.Z k < sint.Z s.len := by
+    · have hkn := snat_eq (x := k) Hk.1
+      have hkm : sint.Z k < sint.Z m.len := by
         first
-        | (guard_hyp Hif :ₐ sint.Z k < sint.Z s.len; exact Hif)
+        | (guard_hyp Hif :ₐ sint.Z k < sint.Z m.len; exact Hif)
         | exact of_decide_eq_true (go.intoVal_inj Hif)
-      simp only [show 0 ≤ sint.Z k by omega, hkl, _root_.and_self, ↓reduceIte]
-      list_elem rs (sint.nat k) as q
-      wp_apply wp_load_slice_index s (sint.Z k) rs dq q (by omega) $$ [Hs] with Hs
+      simp only [Hk.1, hkm, _root_.and_self, ↓reduceIte]
+      list_elem ms (sint.nat k) as q
+      wp_apply wp_load_slice_index m (sint.Z k) ms dm q Hk.1 $$ [Hm] with Hm
       · iframe; ipureintro; exact Hq_lookup
       ihave %Hws := ownSlice_len _ _ _ $$ Hres
-      have hd := sint_shift (k := k) (j := j0) (i := i0) (by omega) (by omega) (by omega) (by omega)
-      have hdn := snat_eq (x := k - j0 + i0 + W64 1) (by omega)
-      have hb2 : sint.Z (k - j0 + i0 + W64 1) < sint.Z res.len := by
+      have hd := sint_add_idx (i := i) (k := k) hi (by omega) Hk.1 (by omega)
+      have hdn := snat_eq (x := i + k) (by omega)
+      have hb2 : sint.Z (i + k) < sint.Z res.len := by
         have := snat_eq (x := res.len) Hws.2; omega
-      simp only [show 0 ≤ sint.Z (k - j0 + i0 + W64 1) by omega, hb2, _root_.and_self, ↓reduceIte]
-      wp_apply wp_store_slice_index res (sint.Z (k - j0 + i0 + W64 1)) ws q $$ [Hres] with Hres
+      simp only [show 0 ≤ sint.Z (i + k) by omega, hb2, _root_.and_self, ↓reduceIte]
+      wp_apply wp_store_slice_index res (sint.Z (i + k)) ws q $$ [Hres] with Hres
       · iframe; ipureintro; omega
       wp_for_post
       iframe
-      iexists k + W64 1, ws.set (sint.nat (k - j0 + i0 + W64 1)) q
+      iexists k + W64 1, ws.set (sint.nat (i + k)) q
       iframe
       ipureintro
       have hk1 : sint.Z (k + W64 1) = sint.Z k + 1 := by word
       have hk1n := snat_eq (x := k + W64 1) (by omega)
-      refine ⟨by omega, by omega, by simp [Hk.2.2.1], fun m hm => ?_, ?_, fun m h1 h2 => ?_⟩
-      · rw [List.getElem?_set_ne (by omega)]; exact Hk.2.2.2.1 m hm
-      · rw [List.getElem?_set_ne (by omega)]; exact Hk.2.2.2.2.1
-      · by_cases hm : m = sint.nat k
-        · subst hm
-          rw [show sint.nat k - sint.nat j0 + sint.nat i0 + 1 = sint.nat (k - j0 + i0 + W64 1) by omega,
+      refine ⟨by omega, by omega, by simp [Hk.2.2.1], fun x hx => ?_, fun x hx => ?_⟩
+      · rw [List.getElem?_set_ne (by omega)]; exact Hk.2.2.2.1 x hx
+      · by_cases hx' : x = sint.nat k
+        · subst hx'
+          rw [show sint.nat i + sint.nat k = sint.nat (i + k) by omega,
             List.getElem?_set_self (by omega), Hq_lookup]
-        · rw [List.getElem?_set_ne (by omega)]; exact Hk.2.2.2.2.2 m h1 (by omega)
-    · -- `k = len(rs)`: `res` is `rs[:i0] ++ [lo, hi) ++ rs[j0:]`
-      have hkl : ¬ sint.Z k < sint.Z s.len := by
+        · rw [List.getElem?_set_ne (by omega)]; exact Hk.2.2.2.2 x (by omega)
+    · have hkn := snat_eq (x := k) Hk.1
+      have hkm : ¬ sint.Z k < sint.Z m.len := by
         first
-        | (guard_hyp Hif :ₐ ¬ sint.Z k < sint.Z s.len; exact Hif)
+        | (guard_hyp Hif :ₐ ¬ sint.Z k < sint.Z m.len; exact Hif)
         | exact fun h => Hif (by rw [decide_eq_true h])
-      have heq : ws = rs.take (sint.nat i0) ++ ⟨lo, hi⟩ :: rs.drop (sint.nat j0) := by
-        apply List.ext_getElem?
-        intro n
-        rw [getElem?_merge rs ⟨lo, hi⟩ (sint.nat j0) Hi.2.1 n]
-        by_cases h1 : n < sint.nat i0
-        · rw [if_pos h1]; exact Hk.2.2.2.1 n h1
-        · rw [if_neg h1]
-          by_cases h2 : n = sint.nat i0
-          · rw [if_pos h2, h2]; exact Hk.2.2.2.2.1
-          · rw [if_neg h2]
-            by_cases h3 : n - 1 - sint.nat i0 + sint.nat j0 < rs.length
-            · have := Hk.2.2.2.2.2 (n - 1 - sint.nat i0 + sint.nat j0) (by omega) (by omega)
-              rwa [show n - 1 - sint.nat i0 + sint.nat j0 - sint.nat j0 + sint.nat i0 + 1 = n by omega]
-                at this
-            · rw [List.getElem?_eq_none (by omega), List.getElem?_eq_none (by omega)]
-      subst heq
-      try (simp only [hkl, decide_false, ↓reduceIte, _root_.decide_true]; wp_auto)
-      iapply HΦ
-      iframe
-      ipureintro
-      exact merge_correct hv hab Hi.2.2.1 Hi.2.2.2 Hm.2 hend
-    done))
+      try (simp only [hkm, decide_false, ↓reduceIte, _root_.decide_true]; wp_auto)
+      have hkm' : sint.Z k = sint.Z m.len := by omega
+      -- Third loop: `res[k - j + i + len(mid)] = rs[k]` for `j <= k < len(rs)`.
+      ihave HI : (∃ (k : w64) (ws : List Range),
+          "k" ∷ k_ptr ↦ k ∗ "Hres" ∷ res ↦* ws ∗
+          "%Hk" ∷ ⌜sint.Z j ≤ sint.Z k ∧ sint.Z k ≤ sint.Z s.len ∧
+            ws.length = sint.nat i + ms.length + rs.length - sint.nat j ∧
+            (∀ x : Nat, x < sint.nat i → ws[x]? = rs[x]?) ∧
+            (∀ x : Nat, x < ms.length → ws[sint.nat i + x]? = ms[x]?) ∧
+            ∀ x : Nat, sint.nat j ≤ x → x < sint.nat k →
+              ws[x - sint.nat j + sint.nat i + ms.length]? = rs[x]?⌝ : IProp GF) $$ [k Hres]
+      · iexists j, _
+        iframe
+        ipureintro
+        refine ⟨Int.le_refl _, hj, Hk.2.2.1, Hk.2.2.2.1, fun x hx => Hk.2.2.2.2 x (by omega),
+          fun x h1 h2 => by omega⟩
+      wp_for HI
+      have hkn := snat_eq (x := k) (by omega)
+      wp_if_destruct
+      · have hkl : sint.Z k < sint.Z s.len := by
+          first
+          | (guard_hyp Hif :ₐ sint.Z k < sint.Z s.len; exact Hif)
+          | exact of_decide_eq_true (go.intoVal_inj Hif)
+        simp only [show 0 ≤ sint.Z k by omega, hkl, _root_.and_self, ↓reduceIte]
+        list_elem rs (sint.nat k) as q
+        wp_apply wp_load_slice_index s (sint.Z k) rs dq q (by omega) $$ [Hs] with Hs
+        · iframe; ipureintro; exact Hq_lookup
+        ihave %Hws := ownSlice_len _ _ _ $$ Hres
+        have hd := sint_shift_by (k := k) (j := j) (i := i) (l := m.len) hi hij Hk.1 (by omega)
+          Hmlen.2 hml
+        have hdn := snat_eq (x := k - j + i + m.len) (by omega)
+        have hb2 : sint.Z (k - j + i + m.len) < sint.Z res.len := by
+          have := snat_eq (x := res.len) Hws.2; omega
+        simp only [show 0 ≤ sint.Z (k - j + i + m.len) by omega, hb2, _root_.and_self, ↓reduceIte]
+        wp_apply wp_store_slice_index res (sint.Z (k - j + i + m.len)) ws q $$ [Hres] with Hres
+        · iframe; ipureintro; omega
+        wp_for_post
+        iframe
+        iexists k + W64 1, ws.set (sint.nat (k - j + i + m.len)) q
+        iframe
+        ipureintro
+        have hk1 : sint.Z (k + W64 1) = sint.Z k + 1 := by word
+        have hk1n := snat_eq (x := k + W64 1) (by omega)
+        refine ⟨by omega, by omega, by simp [Hk.2.2.1], fun x hx => ?_, fun x hx => ?_,
+          fun x h1 h2 => ?_⟩
+        · rw [List.getElem?_set_ne (by omega)]; exact Hk.2.2.2.1 x hx
+        · rw [List.getElem?_set_ne (by omega)]; exact Hk.2.2.2.2.1 x hx
+        · by_cases hx : x = sint.nat k
+          · subst hx
+            rw [show sint.nat k - sint.nat j + sint.nat i + ms.length = sint.nat (k - j + i + m.len) by omega,
+              List.getElem?_set_self (by omega), Hq_lookup]
+          · rw [List.getElem?_set_ne (by omega)]; exact Hk.2.2.2.2.2 x h1 (by omega)
+      · have hkl : ¬ sint.Z k < sint.Z s.len := by
+          first
+          | (guard_hyp Hif :ₐ ¬ sint.Z k < sint.Z s.len; exact Hif)
+          | exact fun h => Hif (by rw [decide_eq_true h])
+        have heq : ws = rs.take (sint.nat i) ++ ms ++ rs.drop (sint.nat j) := by
+          apply List.ext_getElem?
+          intro n
+          rw [getElem?_splice rs ms (sint.nat j) (by omega) n]
+          by_cases h1 : n < sint.nat i
+          · rw [if_pos h1]; exact Hk.2.2.2.1 n h1
+          · rw [if_neg h1]
+            by_cases h2 : n < sint.nat i + ms.length
+            · rw [if_pos h2]
+              have := Hk.2.2.2.2.1 (n - sint.nat i) (by omega)
+              rwa [show sint.nat i + (n - sint.nat i) = n by omega] at this
+            · rw [if_neg h2]
+              by_cases h3 : n - sint.nat i - ms.length + sint.nat j < rs.length
+              · have := Hk.2.2.2.2.2 (n - sint.nat i - ms.length + sint.nat j) (by omega) (by omega)
+                rwa [show n - sint.nat i - ms.length + sint.nat j - sint.nat j + sint.nat i
+                    + ms.length = n by omega] at this
+              · rw [List.getElem?_eq_none (by omega), List.getElem?_eq_none (by omega)]
+        subst heq
+        try (simp only [hkl, decide_false, ↓reduceIte, _root_.decide_true]; wp_auto)
+        iapply HΦ
+        iframe
+
+-- Load `rs[j0].Lo` (or `.Hi`) in `InsertRange`'s merge loop: discharge the
+-- bounds check with `Hm` and `hjl`, compute the field address, load.
+set_option hygiene false in
+local macro "load_j0_Lo" : tactic => `(tactic| (
+  simp only [Hm.1, hjl, _root_.and_self, ↓reduceIte]; wp_pure
+  wp_apply wp_load_elem_Lo s (sint.Z j0) rs dq q Hm.1 $$ [Hs] with Hs
+  (iframe; ipureintro; exact Hq_lookup)))
+set_option hygiene false in
+local macro "load_j0_Hi" : tactic => `(tactic| (
+  simp only [Hm.1, hjl, _root_.and_self, ↓reduceIte]; wp_pure
+  wp_apply wp_load_elem_Hi s (sint.Z j0) rs dq q Hm.1 $$ [Hs] with Hs
+  (iframe; ipureintro; exact Hq_lookup)))
+
+-- The rest of `InsertRange` after its merge loop, the same from both of the
+-- loop's exits: `hend` says no range kept after `j0` starts at or before `b`.
+set_option hygiene false in
+local macro "post_merge" : tactic => `(tactic| (
+  obtain ⟨hij, hjlen, -⟩ := Hm.2
+  wp_apply wp_slice_literal (V := Range) [⟨lo, hi⟩]
+  isplitr
+  · ipureintro; rfl
+  iintro %ml ⟨Hml, -⟩
+  try wp_auto
+  wp_apply wp_splice s rs dq _ [⟨lo, hi⟩] (DFrac.own 1) i0 j0 Hi.1 (by omega) (by omega) hmax
+    (by simp) $$ [Hs Hml] as %res ⟨Hs, Hml, Hres⟩
+  · iframe
+  iapply HΦ
+  iframe
+  ipureintro
+  have := merge_correct hv hab Hi.2.2.1 Hi.2.2.2 Hm.2 hend
+  simpa only [List.append_assoc, List.singleton_append] using this
+  done))
 
 theorem wp_InsertRange (s : GoSlice) (rs : List Range) (dq : DFrac) (a b : w32) (hv : Valid rs)
     (hab : uint.nat a < uint.nat b) (hmax : sint.Z s.len < 2 ^ 40) :

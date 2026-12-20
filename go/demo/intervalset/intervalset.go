@@ -1,8 +1,8 @@
 // Package intervalset has go/intervalset's InsertRange with the bug of
 // demo/src/interval_set.rs planted, for demo/pbt and for the Perennial
 // proof attempt in perennial/FvEval/Demo/IntervalSet.lean. The code is
-// the fixed one, without its Gobra annotations, but for the one
-// character of the bug.
+// the fixed one (InsertRange, without its Gobra annotations, and the
+// helpers it calls), but for the one character of the bug.
 package intervalset
 
 import "github.com/nikicat/formal-verification-eval/go/intervalset"
@@ -43,15 +43,23 @@ func InsertRange(rs []intervalset.Range, a, b uint32) []intervalset.Range {
 		}
 		j0++
 	}
-	res := make([]intervalset.Range, i0+1+len(rs)-j0)
-	for k := 0; k < i0; k++ {
+	return splice(rs, i0, []intervalset.Range{{Lo: lo, Hi: hi}}, j0)
+}
+
+// splice returns a new slice: rs[:i], then mid, then rs[j:].
+func splice(rs []intervalset.Range, i int, mid []intervalset.Range, j int) []intervalset.Range {
+	res := make([]intervalset.Range, i+len(mid)+len(rs)-j)
+	for k := 0; k < i; k++ {
 		r := rs[k] // through a local, for goose: see go/intervalset
 		res[k] = r
 	}
-	res[i0] = intervalset.Range{Lo: lo, Hi: hi}
-	for k := j0; k < len(rs); k++ {
+	for k := 0; k < len(mid); k++ {
+		r := mid[k]
+		res[i+k] = r
+	}
+	for k := j; k < len(rs); k++ {
 		r := rs[k]
-		res[k-j0+i0+1] = r
+		res[k-j+i+len(mid)] = r
 	}
 	return res
 }

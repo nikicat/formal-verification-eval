@@ -27,6 +27,9 @@ noncomputable def firstEndingAtOrAfter [GooseExts] [GoGlobalContext] : GoString 
 noncomputable def InsertRange [GooseExts] [GoGlobalContext] : GoString :=
   go!"github.com/nikicat/formal-verification-eval/go/demo/intervalset.InsertRange"
 
+noncomputable def splice [GooseExts] [GoGlobalContext] : GoString :=
+  go!"github.com/nikicat/formal-verification-eval/go/demo/intervalset.splice"
+
 /-- firstEndingAtOrAfter returns the index of the first range whose Hi is
     >= x, or len(rs).
 
@@ -106,63 +109,18 @@ noncomputable def InsertRange.impl [GooseExts] [GoGlobalContext] : val :=
   (Let "j0" (App (Val (GoInstruction (GoAlloc go.int))) (App (Val (GoInstruction (GoZeroVal go.int))) (Val #())))
   (App (App (Val exceptionSeq) (Lam BAnon
   (App (App (Val exceptionSeq) (Lam BAnon
-  (Let "$r0" (App (App (Val (GoInstruction (FuncResolve go.make2 [(go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)]))) (Val #())) (App (Val (GoInstruction (GoOp GoSub go.int))) (Pair (App (Val (GoInstruction (GoOp GoPlus go.int))) (Pair (App (Val (GoInstruction (GoOp GoPlus go.int))) (Pair (App (Val (GoInstruction (GoLoad go.int))) (Var "i0")) (Val #(W64 1)))) (Let "$a0" (App (Val (GoInstruction (GoLoad (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Var "rs"))
-  (App (App (Val (GoInstruction (FuncResolve go.len [(go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)]))) (Val #())) (Var "$a0"))))) (App (Val (GoInstruction (GoLoad go.int))) (Var "j0")))))
-  (Let "res" (App (Val (GoInstruction (GoAlloc (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (App (Val (GoInstruction (GoZeroVal (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Val #())))
-  (App (App (Val exceptionSeq) (Lam BAnon
-  (App (App (Val exceptionSeq) (Lam BAnon
-  (Let "$r0" (Let "$v0" (App (Val (GoInstruction (GoLoad go.uint32))) (Var "lo"))
+  (Let "$r0" (Let "$a0" (App (Val (GoInstruction (GoLoad (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Var "rs"))
+  (Let "$a1" (App (Val (GoInstruction (GoLoad go.int))) (Var "i0"))
+  (Let "$a2" (Let "$v0" (App (Val (GoInstruction (GoLoad go.uint32))) (Var "lo"))
   (Let "$v1" (App (Val (GoInstruction (GoLoad go.uint32))) (Var "hi"))
-  (App (Val (GoInstruction (CompositeLiteral _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty))) (LiteralValue [(KeyedElement (some (KeyField go!"Lo")) (ElementExpression go.uint32 (Var "$v0"))), (KeyedElement (some (KeyField go!"Hi")) (ElementExpression go.uint32 (Var "$v1")))]))))
-  (App (App (Val exceptionSeq) (Lam BAnon
-  (App (App (Val exceptionSeq) (Lam BAnon
-  (Let "$r0" (App (Val (GoInstruction (GoLoad (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Var "res"))
+  (App (Val (GoInstruction (CompositeLiteral (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (LiteralValue [(KeyedElement none (ElementLiteralValue [(KeyedElement (some (KeyField go!"Lo")) (ElementExpression go.uint32 (Var "$v0"))), (KeyedElement (some (KeyField go!"Hi")) (ElementExpression go.uint32 (Var "$v1")))]))]))))
+  (Let "$a3" (App (Val (GoInstruction (GoLoad go.int))) (Var "j0"))
+  (App (App (App (App (App (Val (GoInstruction (FuncResolve splice []))) (Val #())) (Var "$a0")) (Var "$a1")) (Var "$a2")) (Var "$a3"))))))
   (App (App (Val exceptionSeq) (Lam BAnon
   (App (Val doReturn)
   (Val #()))))
   (App (Val doExecute)
   (App (Val (GoInstruction (GoStore (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Pair (Var "$res0") (Var "$r0"))))))))
-  (Let "$r0" (App (Val (GoInstruction (GoLoad go.int))) (Var "j0"))
-  (Let "k" (App (Val (GoInstruction (GoAlloc go.int))) (App (Val (GoInstruction (GoZeroVal go.int))) (Val #())))
-  (App (App (Val exceptionSeq) (Lam BAnon
-  (App (App (App (Val doFor) (Lam BAnon
-  (App (Val (GoInstruction (GoOp GoLt go.int))) (Pair (App (Val (GoInstruction (GoLoad go.int))) (Var "k")) (Let "$a0" (App (Val (GoInstruction (GoLoad (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Var "rs"))
-  (App (App (Val (GoInstruction (FuncResolve go.len [(go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)]))) (Val #())) (Var "$a0"))))))) (Lam BAnon
-  (Let "$r0" (App (Val (GoInstruction (GoLoad _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty))) (App (Val (GoInstruction (IndexRef (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Pair (App (Val (GoInstruction (GoLoad (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Var "rs")) (App (Val (GoInstruction (GoLoad go.int))) (Var "k")))))
-  (Let "r" (App (Val (GoInstruction (GoAlloc _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty))) (App (Val (GoInstruction (GoZeroVal _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty))) (Val #())))
-  (App (App (Val exceptionSeq) (Lam BAnon
-  (Let "$r0" (App (Val (GoInstruction (GoLoad _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty))) (Var "r"))
-  (App (Val doExecute)
-  (App (Val (GoInstruction (GoStore _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty))) (Pair (App (Val (GoInstruction (IndexRef (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Pair (App (Val (GoInstruction (GoLoad (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Var "res")) (App (Val (GoInstruction (GoOp GoPlus go.int))) (Pair (App (Val (GoInstruction (GoOp GoPlus go.int))) (Pair (App (Val (GoInstruction (GoOp GoSub go.int))) (Pair (App (Val (GoInstruction (GoLoad go.int))) (Var "k")) (App (Val (GoInstruction (GoLoad go.int))) (Var "j0")))) (App (Val (GoInstruction (GoLoad go.int))) (Var "i0")))) (Val #(W64 1)))))) (Var "$r0")))))))
-  (App (Val doExecute)
-  (App (Val (GoInstruction (GoStore _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty))) (Pair (Var "r") (Var "$r0")))))))))
-  (Lam BAnon
-  (App (Val doExecute)
-  (App (Val (GoInstruction (GoStore go.int))) (Pair (Var "k") (App (Val (GoInstruction (GoOp GoPlus go.int))) (Pair (App (Val (GoInstruction (GoLoad go.int))) (Var "k")) (Val #(W64 1)))))))))))
-  (App (Val doExecute)
-  (App (Val (GoInstruction (GoStore go.int))) (Pair (Var "k") (Var "$r0"))))))))))
-  (App (Val doExecute)
-  (App (Val (GoInstruction (GoStore _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty))) (Pair (App (Val (GoInstruction (IndexRef (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Pair (App (Val (GoInstruction (GoLoad (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Var "res")) (App (Val (GoInstruction (GoLoad go.int))) (Var "i0")))) (Var "$r0"))))))))
-  (Let "$r0" (Val #(W64 0))
-  (Let "k" (App (Val (GoInstruction (GoAlloc go.int))) (App (Val (GoInstruction (GoZeroVal go.int))) (Val #())))
-  (App (App (Val exceptionSeq) (Lam BAnon
-  (App (App (App (Val doFor) (Lam BAnon
-  (App (Val (GoInstruction (GoOp GoLt go.int))) (Pair (App (Val (GoInstruction (GoLoad go.int))) (Var "k")) (App (Val (GoInstruction (GoLoad go.int))) (Var "i0")))))) (Lam BAnon
-  (Let "$r0" (App (Val (GoInstruction (GoLoad _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty))) (App (Val (GoInstruction (IndexRef (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Pair (App (Val (GoInstruction (GoLoad (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Var "rs")) (App (Val (GoInstruction (GoLoad go.int))) (Var "k")))))
-  (Let "r" (App (Val (GoInstruction (GoAlloc _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty))) (App (Val (GoInstruction (GoZeroVal _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty))) (Val #())))
-  (App (App (Val exceptionSeq) (Lam BAnon
-  (Let "$r0" (App (Val (GoInstruction (GoLoad _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty))) (Var "r"))
-  (App (Val doExecute)
-  (App (Val (GoInstruction (GoStore _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty))) (Pair (App (Val (GoInstruction (IndexRef (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Pair (App (Val (GoInstruction (GoLoad (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Var "res")) (App (Val (GoInstruction (GoLoad go.int))) (Var "k")))) (Var "$r0")))))))
-  (App (Val doExecute)
-  (App (Val (GoInstruction (GoStore _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty))) (Pair (Var "r") (Var "$r0")))))))))
-  (Lam BAnon
-  (App (Val doExecute)
-  (App (Val (GoInstruction (GoStore go.int))) (Pair (Var "k") (App (Val (GoInstruction (GoOp GoPlus go.int))) (Pair (App (Val (GoInstruction (GoLoad go.int))) (Var "k")) (Val #(W64 1)))))))))))
-  (App (Val doExecute)
-  (App (Val (GoInstruction (GoStore go.int))) (Pair (Var "k") (Var "$r0"))))))))))
-  (App (Val doExecute)
-  (App (Val (GoInstruction (GoStore (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Pair (Var "res") (Var "$r0")))))))))
   (App (App (App (Val doFor) (Lam BAnon
   (If (App (Val (GoInstruction (GoOp GoLt go.int))) (Pair (App (Val (GoInstruction (GoLoad go.int))) (Var "j0")) (Let "$a0" (App (Val (GoInstruction (GoLoad (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Var "rs"))
   (App (App (Val (GoInstruction (FuncResolve go.len [(go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)]))) (Val #())) (Var "$a0"))))) (App (Val (GoInstruction (GoOp GoLt go.uint32))) (Pair (App (Val (GoInstruction (GoLoad go.uint32))) (App (Val (GoInstruction (StructFieldRef _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty go!"Lo"))) (App (Val (GoInstruction (IndexRef (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Pair (App (Val (GoInstruction (GoLoad (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Var "rs")) (App (Val (GoInstruction (GoLoad go.int))) (Var "j0")))))) (App (Val (GoInstruction (GoLoad go.uint32))) (Var "b")))) (Val #false)))) (Lam BAnon
@@ -194,6 +152,95 @@ noncomputable def InsertRange.impl [GooseExts] [GoGlobalContext] : val :=
   (App (Val (GoInstruction (GoStore go.int))) (Pair (Var "i0") (Var "$r0")))))))))))
   (App (Val (GoInstruction (GoLoad (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Var "$res0")))))))
 
+/-- splice returns a new slice: rs[:i], then mid, then rs[j:].
+
+    go: intervalset.go:50:6 -/
+noncomputable def splice.impl [GooseExts] [GoGlobalContext] : val :=
+  (LamV "rs"
+  (Lam "i"
+  (Lam "mid"
+  (Lam "j"
+  (Let "$res0" (App (Val (GoInstruction (GoAlloc (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (App (Val (GoInstruction (GoZeroVal (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Val #())))
+  (Seq (App (Val exceptionDo)
+  (Let "j" (App (Val (GoInstruction (GoAlloc go.int))) (Var "j"))
+  (Let "mid" (App (Val (GoInstruction (GoAlloc (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Var "mid"))
+  (Let "i" (App (Val (GoInstruction (GoAlloc go.int))) (Var "i"))
+  (Let "rs" (App (Val (GoInstruction (GoAlloc (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Var "rs"))
+  (Let "$r0" (App (App (Val (GoInstruction (FuncResolve go.make2 [(go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)]))) (Val #())) (App (Val (GoInstruction (GoOp GoSub go.int))) (Pair (App (Val (GoInstruction (GoOp GoPlus go.int))) (Pair (App (Val (GoInstruction (GoOp GoPlus go.int))) (Pair (App (Val (GoInstruction (GoLoad go.int))) (Var "i")) (Let "$a0" (App (Val (GoInstruction (GoLoad (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Var "mid"))
+  (App (App (Val (GoInstruction (FuncResolve go.len [(go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)]))) (Val #())) (Var "$a0"))))) (Let "$a0" (App (Val (GoInstruction (GoLoad (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Var "rs"))
+  (App (App (Val (GoInstruction (FuncResolve go.len [(go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)]))) (Val #())) (Var "$a0"))))) (App (Val (GoInstruction (GoLoad go.int))) (Var "j")))))
+  (Let "res" (App (Val (GoInstruction (GoAlloc (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (App (Val (GoInstruction (GoZeroVal (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Val #())))
+  (App (App (Val exceptionSeq) (Lam BAnon
+  (App (App (Val exceptionSeq) (Lam BAnon
+  (App (App (Val exceptionSeq) (Lam BAnon
+  (App (App (Val exceptionSeq) (Lam BAnon
+  (Let "$r0" (App (Val (GoInstruction (GoLoad (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Var "res"))
+  (App (App (Val exceptionSeq) (Lam BAnon
+  (App (Val doReturn)
+  (Val #()))))
+  (App (Val doExecute)
+  (App (Val (GoInstruction (GoStore (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Pair (Var "$res0") (Var "$r0"))))))))
+  (Let "$r0" (App (Val (GoInstruction (GoLoad go.int))) (Var "j"))
+  (Let "k" (App (Val (GoInstruction (GoAlloc go.int))) (App (Val (GoInstruction (GoZeroVal go.int))) (Val #())))
+  (App (App (Val exceptionSeq) (Lam BAnon
+  (App (App (App (Val doFor) (Lam BAnon
+  (App (Val (GoInstruction (GoOp GoLt go.int))) (Pair (App (Val (GoInstruction (GoLoad go.int))) (Var "k")) (Let "$a0" (App (Val (GoInstruction (GoLoad (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Var "rs"))
+  (App (App (Val (GoInstruction (FuncResolve go.len [(go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)]))) (Val #())) (Var "$a0"))))))) (Lam BAnon
+  (Let "$r0" (App (Val (GoInstruction (GoLoad _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty))) (App (Val (GoInstruction (IndexRef (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Pair (App (Val (GoInstruction (GoLoad (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Var "rs")) (App (Val (GoInstruction (GoLoad go.int))) (Var "k")))))
+  (Let "r" (App (Val (GoInstruction (GoAlloc _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty))) (App (Val (GoInstruction (GoZeroVal _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty))) (Val #())))
+  (App (App (Val exceptionSeq) (Lam BAnon
+  (Let "$r0" (App (Val (GoInstruction (GoLoad _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty))) (Var "r"))
+  (App (Val doExecute)
+  (App (Val (GoInstruction (GoStore _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty))) (Pair (App (Val (GoInstruction (IndexRef (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Pair (App (Val (GoInstruction (GoLoad (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Var "res")) (App (Val (GoInstruction (GoOp GoPlus go.int))) (Pair (App (Val (GoInstruction (GoOp GoPlus go.int))) (Pair (App (Val (GoInstruction (GoOp GoSub go.int))) (Pair (App (Val (GoInstruction (GoLoad go.int))) (Var "k")) (App (Val (GoInstruction (GoLoad go.int))) (Var "j")))) (App (Val (GoInstruction (GoLoad go.int))) (Var "i")))) (Let "$a0" (App (Val (GoInstruction (GoLoad (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Var "mid"))
+  (App (App (Val (GoInstruction (FuncResolve go.len [(go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)]))) (Val #())) (Var "$a0"))))))) (Var "$r0")))))))
+  (App (Val doExecute)
+  (App (Val (GoInstruction (GoStore _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty))) (Pair (Var "r") (Var "$r0")))))))))
+  (Lam BAnon
+  (App (Val doExecute)
+  (App (Val (GoInstruction (GoStore go.int))) (Pair (Var "k") (App (Val (GoInstruction (GoOp GoPlus go.int))) (Pair (App (Val (GoInstruction (GoLoad go.int))) (Var "k")) (Val #(W64 1)))))))))))
+  (App (Val doExecute)
+  (App (Val (GoInstruction (GoStore go.int))) (Pair (Var "k") (Var "$r0"))))))))))
+  (Let "$r0" (Val #(W64 0))
+  (Let "k" (App (Val (GoInstruction (GoAlloc go.int))) (App (Val (GoInstruction (GoZeroVal go.int))) (Val #())))
+  (App (App (Val exceptionSeq) (Lam BAnon
+  (App (App (App (Val doFor) (Lam BAnon
+  (App (Val (GoInstruction (GoOp GoLt go.int))) (Pair (App (Val (GoInstruction (GoLoad go.int))) (Var "k")) (Let "$a0" (App (Val (GoInstruction (GoLoad (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Var "mid"))
+  (App (App (Val (GoInstruction (FuncResolve go.len [(go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)]))) (Val #())) (Var "$a0"))))))) (Lam BAnon
+  (Let "$r0" (App (Val (GoInstruction (GoLoad _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty))) (App (Val (GoInstruction (IndexRef (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Pair (App (Val (GoInstruction (GoLoad (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Var "mid")) (App (Val (GoInstruction (GoLoad go.int))) (Var "k")))))
+  (Let "r" (App (Val (GoInstruction (GoAlloc _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty))) (App (Val (GoInstruction (GoZeroVal _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty))) (Val #())))
+  (App (App (Val exceptionSeq) (Lam BAnon
+  (Let "$r0" (App (Val (GoInstruction (GoLoad _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty))) (Var "r"))
+  (App (Val doExecute)
+  (App (Val (GoInstruction (GoStore _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty))) (Pair (App (Val (GoInstruction (IndexRef (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Pair (App (Val (GoInstruction (GoLoad (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Var "res")) (App (Val (GoInstruction (GoOp GoPlus go.int))) (Pair (App (Val (GoInstruction (GoLoad go.int))) (Var "i")) (App (Val (GoInstruction (GoLoad go.int))) (Var "k")))))) (Var "$r0")))))))
+  (App (Val doExecute)
+  (App (Val (GoInstruction (GoStore _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty))) (Pair (Var "r") (Var "$r0")))))))))
+  (Lam BAnon
+  (App (Val doExecute)
+  (App (Val (GoInstruction (GoStore go.int))) (Pair (Var "k") (App (Val (GoInstruction (GoOp GoPlus go.int))) (Pair (App (Val (GoInstruction (GoLoad go.int))) (Var "k")) (Val #(W64 1)))))))))))
+  (App (Val doExecute)
+  (App (Val (GoInstruction (GoStore go.int))) (Pair (Var "k") (Var "$r0"))))))))))
+  (Let "$r0" (Val #(W64 0))
+  (Let "k" (App (Val (GoInstruction (GoAlloc go.int))) (App (Val (GoInstruction (GoZeroVal go.int))) (Val #())))
+  (App (App (Val exceptionSeq) (Lam BAnon
+  (App (App (App (Val doFor) (Lam BAnon
+  (App (Val (GoInstruction (GoOp GoLt go.int))) (Pair (App (Val (GoInstruction (GoLoad go.int))) (Var "k")) (App (Val (GoInstruction (GoLoad go.int))) (Var "i")))))) (Lam BAnon
+  (Let "$r0" (App (Val (GoInstruction (GoLoad _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty))) (App (Val (GoInstruction (IndexRef (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Pair (App (Val (GoInstruction (GoLoad (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Var "rs")) (App (Val (GoInstruction (GoLoad go.int))) (Var "k")))))
+  (Let "r" (App (Val (GoInstruction (GoAlloc _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty))) (App (Val (GoInstruction (GoZeroVal _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty))) (Val #())))
+  (App (App (Val exceptionSeq) (Lam BAnon
+  (Let "$r0" (App (Val (GoInstruction (GoLoad _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty))) (Var "r"))
+  (App (Val doExecute)
+  (App (Val (GoInstruction (GoStore _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty))) (Pair (App (Val (GoInstruction (IndexRef (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Pair (App (Val (GoInstruction (GoLoad (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Var "res")) (App (Val (GoInstruction (GoLoad go.int))) (Var "k")))) (Var "$r0")))))))
+  (App (Val doExecute)
+  (App (Val (GoInstruction (GoStore _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty))) (Pair (Var "r") (Var "$r0")))))))))
+  (Lam BAnon
+  (App (Val doExecute)
+  (App (Val (GoInstruction (GoStore go.int))) (Pair (Var "k") (App (Val (GoInstruction (GoOp GoPlus go.int))) (Pair (App (Val (GoInstruction (GoLoad go.int))) (Var "k")) (Val #(W64 1)))))))))))
+  (App (Val doExecute)
+  (App (Val (GoInstruction (GoStore go.int))) (Pair (Var "k") (Var "$r0"))))))))))
+  (App (Val doExecute)
+  (App (Val (GoInstruction (GoStore (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Pair (Var "res") (Var "$r0"))))))))))))
+  (App (Val (GoInstruction (GoLoad (go.GoType.SliceType _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Range.ty)))) (Var "$res0"))))))))
+
 noncomputable instance info' : PkgInfo pkg_id.github_com.nikicat.formal_verification_eval.go.demo.intervalset where
   pkgImportedPkgs := [pkg_id.github_com.nikicat.formal_verification_eval.go.intervalset]
 
@@ -207,10 +254,12 @@ noncomputable def initialize' [GooseExts] [GoGlobalContext] : val :=
 class Assumptions [GooseExts] [GoGlobalContext] [GoLocalContext] [GoSemanticsFunctions] : Prop where
   firstEndingAtOrAfter_unfold : FuncUnfold firstEndingAtOrAfter [] firstEndingAtOrAfter.impl
   InsertRange_unfold : FuncUnfold InsertRange [] InsertRange.impl
+  splice_unfold : FuncUnfold splice [] splice.impl
   import_intervalset_Assumption : _root_.Perennial.github_com.nikicat.formal_verification_eval.go.intervalset.Assumptions
 
 attribute [instance] Assumptions.firstEndingAtOrAfter_unfold
   Assumptions.InsertRange_unfold
+  Assumptions.splice_unfold
   Assumptions.import_intervalset_Assumption
 
 end github_com.nikicat.formal_verification_eval.go.demo.intervalset

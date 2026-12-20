@@ -22,3 +22,11 @@ open github_com.nikicat.formal_verification_eval.go.intervalset in
 #print axioms wp_Contains
 open github_com.nikicat.formal_verification_eval.go.intervalset in
 #print axioms wp_InsertRange
+open github_com.nikicat.formal_verification_eval.go.intervalset in
+#print axioms wp_splice
+open github_com.nikicat.formal_verification_eval.go.intervalset in
+#print axioms wp_firstStartingFrom
+open github_com.nikicat.formal_verification_eval.go.intervalset in
+#print axioms wp_trim
+open github_com.nikicat.formal_verification_eval.go.intervalset in
+#print axioms wp_RemoveRange
