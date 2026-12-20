@@ -53,7 +53,23 @@ check Lean '\bsorry\b|\badmit\b|^\s*axiom\b|\bnative_decide\b|\bimplemented_by\b
 
 # Dafny (the LemmaScript Dafny backend's proof file): assumed facts, axioms,
 # bodies skipped or swapped.
-check Dafny '\bassume\b|\{:axiom\}|\{:verify\s+false\}|\{:extern\b|\{:only\b' ts/src/*.dfy
+check Dafny '\bassume\b|\{:axiom\}|\{:verify\s+false\}|\{:extern\b|\{:only\b' $(ls ts/src/*.dfy | grep -v '\.contract\.dfy$')
+
+# A contract test (ts/src/*.contract.dfy) calls a function of arith.ts, which
+# lsc writes there as a bodiless `function {:axiom}` with its contract only:
+# that is the test. Allowed only if ts/src/arith.dfy proves a function of
+# that name; any other escape hatch in the file is refused as above.
+for f in ts/src/*.contract.dfy; do
+	check Dafny '\bassume\b|\{:verify\s+false\}|\{:extern\b|\{:only\b' "$f"
+	grep -n -H -P '\{:axiom\}' "$f" | while IFS= read -r line; do
+		name=$(printf '%s\n' "$line" | grep -oP '^[^:]+:\d+:function \{:axiom\} \K\w+(?=\()')
+		if [ -z "$name" ] || ! grep -q -P "^(function|method) $name\(" ts/src/arith.dfy; then
+			printf '%s\n' "$line"
+			echo "check-trusted: Dafny axiom above is not a proved function of arith.ts" >&2
+			exit 1
+		fi
+	done || status=1
+done
 
 [ $status -eq 0 ] && echo "check-trusted: no escape hatches in the verified code"
 exit $status
