@@ -1,9 +1,27 @@
 // Package intervalset has go/intervalset's InsertRange with the bug of
-// demo/src/interval_set.rs planted, for demo/pbt. Not verified: Gobra
-// could not verify even the fixed one (see EVALUATION.md).
+// demo/src/interval_set.rs planted, for demo/pbt and for the Perennial
+// proof attempt in perennial/FvEval/Demo/IntervalSet.lean. The code is
+// the fixed one, without its Gobra annotations, but for the one
+// character of the bug.
 package intervalset
 
 import "github.com/nikicat/formal-verification-eval/go/intervalset"
+
+// firstEndingAtOrAfter returns the index of the first range whose Hi is
+// >= x, or len(rs).
+func firstEndingAtOrAfter(rs []intervalset.Range, x uint32) int {
+	lo := 0
+	hi := len(rs)
+	for lo < hi {
+		mid := lo + (hi-lo)/2
+		if rs[mid].Hi < x {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	return lo
+}
 
 // InsertRange returns the ranges rs with every value of [a, b) added.
 //
@@ -12,17 +30,28 @@ import "github.com/nikicat/formal-verification-eval/go/intervalset"
 // then [0, 5) keeps [0, 5) and [5, 10) side by side, and Contains(5),
 // which relies on the invariant, then answers false.
 func InsertRange(rs []intervalset.Range, a, b uint32) []intervalset.Range {
-	i := 0 // the first range with Hi >= a
-	for i < len(rs) && rs[i].Hi < a {
-		i++
+	i0 := firstEndingAtOrAfter(rs, a)
+	lo := a
+	hi := b
+	j0 := i0
+	for j0 < len(rs) && rs[j0].Lo < b { // BUG: should be `<= b`
+		if rs[j0].Lo < lo {
+			lo = rs[j0].Lo
+		}
+		if rs[j0].Hi > hi {
+			hi = rs[j0].Hi
+		}
+		j0++
 	}
-	lo, hi, j := a, b, i
-	for j < len(rs) && rs[j].Lo < b { // BUG: should be `<= b`
-		lo = min(lo, rs[j].Lo)
-		hi = max(hi, rs[j].Hi)
-		j++
+	res := make([]intervalset.Range, i0+1+len(rs)-j0)
+	for k := 0; k < i0; k++ {
+		r := rs[k] // through a local, for goose: see go/intervalset
+		res[k] = r
 	}
-	res := append([]intervalset.Range{}, rs[:i]...)
-	res = append(res, intervalset.Range{Lo: lo, Hi: hi})
-	return append(res, rs[j:]...)
+	res[i0] = intervalset.Range{Lo: lo, Hi: hi}
+	for k := j0; k < len(rs); k++ {
+		r := rs[k]
+		res[k-j0+i0+1] = r
+	}
+	return res
 }
