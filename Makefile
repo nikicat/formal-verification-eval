@@ -237,7 +237,7 @@ gobra-demo-check:
 GOOSE_LAKE := cd perennial && lake
 GOOSE_BIN := $(CURDIR)/perennial/.lake/bin
 GOOSE_ROOT := -lean-root github.com/nikicat/formal-verification-eval/go=FvEval
-GOOSE_PKGS := ./sorted ./intervalset ./arith ./demo ./demo/intervalset
+GOOSE_PKGS := ./sorted ./intervalset ./arith ./demo ./demo/intervalset ./demo/pr1
 
 # goose and proofgen, from the Perennial revision that perennial/lakefile.toml pins.
 goose-tools:
@@ -257,13 +257,13 @@ goose:
 	  (! grep -q sorryAx) || \
 	  { echo "goose: a proof depends on sorry" >&2; exit 1; }
 
-# Expected to fail: one error per planted bug of go/demo and
-# go/demo/intervalset, each on a line marked ✗.
+# Expected to fail: one error per planted bug of go/demo, go/demo/intervalset
+# and go/demo/pr1, each on a line marked ✗.
 goose-demo:
 	-$(GOOSE_LAKE) build FvEval.Demo 2>&1 | grep -A12 '^error: FvEval/Demo'
 
 goose-demo-check:
-	scripts/goose-demo-check.sh 4
+	scripts/goose-demo-check.sh 5
 
 # TypeScript. NODE_ENV=production would make npm skip the dev dependencies,
 # which are all there is.

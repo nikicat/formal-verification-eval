@@ -12,6 +12,9 @@ open Perennial github_com.nikicat.formal_verification_eval.go.sorted
 #print axioms wp_NewSortedSet
 #print axioms wp_SortedSet_Insert
 #print axioms wp_SortedSet_Snapshot
+#print axioms isqrt_contract_131072
+#print axioms isqrt_contract_max
+#print axioms lower_bound_contract_first_copy
 
 open github_com.nikicat.formal_verification_eval.go.intervalset in
 #print axioms wp_firstEndingAtOrAfter

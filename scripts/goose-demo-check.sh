@@ -7,7 +7,7 @@ want_n=$1
 cd "$(dirname "$0")/../perennial"
 
 got=$(lake build FvEval.Demo 2>&1 |
-  grep -o '^error: FvEval/Demo/[A-Za-z]*\.lean:[0-9]*' | sed 's/^error: //' | sort || true)
+  grep -o '^error: FvEval/Demo/[A-Za-z0-9]*\.lean:[0-9]*' | sed 's/^error: //' | sort || true)
 want=$(grep -n '✗' FvEval/Demo/*.lean | cut -d: -f1,2 | sort)
 
 n=$(printf '%s\n' "$got" | grep -c . || true)

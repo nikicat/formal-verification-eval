@@ -68,6 +68,18 @@ MUTATIONS = {
          "// @ ensures 0 <= r && r <= len(a)\n// @ ensures forall i int :: { a[i] } 0 <= i && i < r ==> a[i] < x\n",
          "// @ ensures 0 <= r && r <= len(a)\n"),
     ],
+    "perennial": [
+        (ISQRT, "drop a conjunct", "perennial/FvEval/Proof/Sorted.lean",
+         "⌜uint.nat r * uint.nat r ≤ uint.nat n ∧ uint.nat n < (uint.nat r + 1) * (uint.nat r + 1)⌝ }} := by",
+         "⌜uint.nat r * uint.nat r ≤ uint.nat n⌝ }} := by"),
+        (ISQRT, "add a precondition", "perennial/FvEval/Proof/Sorted.lean",
+         "theorem wp_Isqrt (n : w32) :", "theorem wp_Isqrt (n : w32) (_h : uint.nat n < 65536) :"),
+        (ISQRT, "unsatisfiable precondition", "perennial/FvEval/Proof/Sorted.lean",
+         "theorem wp_Isqrt (n : w32) :", "theorem wp_Isqrt (n : w32) (_h : uint.nat n < 0) :"),
+        (LB, "loosen a shared definition", "perennial/FvEval/Proof/Sorted.lean",
+         "  r ≤ vs.length ∧\n  (∀ (i : Nat) (v : w32), i < r → vs[i]? = some v → uint.nat v < uint.nat x) ∧\n",
+         "  r ≤ vs.length ∧\n"),
+    ],
     "lemmascript": [
         (ISQRT, "drop a conjunct", "ts/src/arith.ts",
          "  //@ ensures \\result * \\result <= n && n < (\\result + 1) * (\\result + 1)\n",
@@ -101,6 +113,7 @@ CHECKS = {
     "lean": [("proof and spec checks", "make verify"), ("demo check", "make demo-check")],
     "verus": [("proof and spec checks", "make verus"), ("demo check", "make verus-demo-check")],
     "gobra": [("proof and spec checks", "make gobra"), ("demo check", "make gobra-demo-check")],
+    "perennial": [("proof and spec checks", "make goose"), ("demo check", "make goose-demo-check")],
     "lemmascript": [
         # regen refuses to merge when a generated line changed, so a spec
         # edit stops here until someone merges it by hand.

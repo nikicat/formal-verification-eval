@@ -1,5 +1,5 @@
 ---
-status: todo
+status: doing
 tags: [go, example]
 ---
 # Perennial: the measurements Tj5apa left out
