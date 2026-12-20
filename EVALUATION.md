@@ -1,6 +1,7 @@
-# Evaluation: Aeneas + Lean, Verus, Gobra
+# Evaluation: formal verification in Rust, Go and TypeScript
 
-Three verification toolchains, applied to the same code:
+Verifiers, model checkers and property-based testing, applied to the same
+code:
 
 - **Functions:** `isqrt`, `lower_bound` and `insert_sorted`, with the same
   specs in each tool.
@@ -8,12 +9,19 @@ Three verification toolchains, applied to the same code:
   behind a lock.
 - **A type with invariants:** `IntervalSet`, a set of `u32` stored as
   sorted, disjoint, non-touching ranges (see below).
-- **TypeScript:** the interval set again, proved with LemmaScript's Lean
-  backend (the TypeScript backend of pdd-kit) and model-checked with
+- **Arithmetic:** Barrett and Montgomery reduction, in Rust and Go.
+- **Ownership:** a binary search tree that writes through `&mut`.
+- **Idiomatic Rust:** twelve snippets, as written and rewritten.
+- **Lock-free code:** an SPSC ring buffer, under loom and Verus.
+- **TypeScript:** the interval set and the Rust examples again, proved
+  with LemmaScript (Lean and Dafny backends) and model-checked with
   tla-ts (see below).
 - **Async TypeScript:** a reservation service over shared entities, with
   races at its `await`s, checked with fast-check's scheduler and a tla-ts
-  model (see below).
+  model, and ported to Rust for loom and Verus; and the same service on
+  Postgres, per isolation level (see below).
+- **Property-based testing:** proptest, Plausible, rapid and Go's fuzzer
+  on the planted bugs, as the baseline.
 - **Checks:** every toolchain runs in CI, and each has a demo with the
   original bugs that must keep failing.
 
@@ -33,7 +41,7 @@ as of December 2026.
 | [fast-check](https://fast-check.dev) | TypeScript | Property-based testing; its scheduler controls the order in which promises resolve. | 4.11.0 |
 | [PostgreSQL](https://www.postgresql.org) | SQL | The database the transactional version runs against, per isolation level. | 18.7, image pinned by digest |
 
-## Results
+## Results: the three functions
 
 | | Aeneas + Lean | Verus | Gobra |
 |---|---|---|---|
@@ -1267,9 +1275,13 @@ checks caught every weakening; Lean's and Verus's caught none of
 ## Caveats
 
 - **Small sample:** three small functions, one concurrent type, one
-  type with invariants (also in TypeScript), two arithmetic routines, a binary search tree and twelve idioms,
-  all proofs written by one author. The ratios are
+  type with invariants (also in Go and TypeScript), two arithmetic
+  routines, a binary search tree, twelve idioms, an SPSC ring buffer and
+  an async reservation service (also on Postgres), all proofs written by
+  one agent, using the existing proofs as patterns. The ratios are
   indicative, not benchmarks.
+- **PBT's generators were written knowing where the bugs are**, which is
+  a best case for PBT.
 - **Lean effort:** the Lean proofs could likely be shorter with more of
   Aeneas's automation.
 - **Versions:** Gobra's problems are those of v26.09; some may already be
