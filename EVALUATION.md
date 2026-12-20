@@ -152,6 +152,62 @@ cuts `[a, b)` out of the first and last range met (`trim`).
   `insert_range` proofs as a pattern. A person new to either tool would
   take far longer; the ratio between the two is the useful number.
 
+### A proved model instead of proved code
+
+The approach of AWS Cedar: prove a model, not the code, and test the code
+against the model. `model/Model/IntervalSet.lean` is an executable model
+of `IntervalSet`, written to be read: plain recursion over a list of
+pairs, with no binary search and no splice. Its proofs are the same
+properties as the Aeneas proof: insert and remove keep the invariants,
+insert adds exactly `[a, b)`, remove takes exactly `[a, b)` away. One more
+says that each set has exactly one valid list of ranges (`Valid.ext`).
+Lean compiles the model into a program, and `pbt/differential.rs` runs it
+and the Rust code on the same random operations, comparing the result of
+each one (`make differential`, `make differential-demo`).
+
+| | Aeneas + Lean (proved code) | Lean model + differential testing |
+|---|---|---|
+| Hand-written lines (no comments or blanks) | ~400 of proof, plus the order theory from Mathlib | 24 of model, ~230 of proof; ~170 of harness (Lean I/O, Rust) |
+| Effort | many rounds; index arithmetic on the rebuilt list | 3 build rounds of ~2 s each: `omega` and induction on the list, no index arithmetic |
+| Dependencies | Aeneas, Charon, Mathlib | core Lean only |
+| Generic over `T` | yes | no: `Nat` (the code only compares, so `u32` behaves the same) |
+| What is guaranteed about the Rust code | every input | the inputs the generator makes |
+| Panics, overflow | proved absent | only those the generator reaches |
+
+On the planted bug of `demo/` (a range touching on the right is not
+merged), 20 runs of up to 10 000 cases each:
+
+| Comparing | plain generator (uniform `u32`) | informed generator (values below 32) |
+|---|---|---|
+| the ranges after each operation | missed | found in 20 of 20, median 28 cases: `[Insert(15, 16), Insert(0, 15)]` gives `0-15 15-16`, the model `0-16` |
+| only the answers of `contains` | missed | found in 20 of 20, median **1 122** cases |
+
+- **The model is the cheap half.** The model and its proofs took
+  ~250 lines and three build rounds, against ~400 lines and many rounds
+  for the code. A list of pairs, taken apart by recursion, needs no
+  indices, so `omega` closes almost every step. The Rust code's binary
+  search and in-place splice are what make its proof long.
+- **Differential testing finds what PBT with the same generator finds,
+  no more.** The proptest property of the PBT section, which checks the
+  invariants directly, finds the same bug in ~22 cases, and both miss it
+  with the uniform generator. The model's proofs say the model is right.
+  They say nothing about which inputs the test makes, so the generator
+  problem of PBT is still there.
+- **What the model adds is an oracle you can trust and read.** The
+  property in `pbt/properties.rs` is a restated spec, checked by nothing.
+  The model is proved, and short enough to review as the spec.
+- **Compare the representation, not only the answers.** Comparing only
+  `contains`, the bug shows once a probe lands on the boundary value:
+  40 times more cases. `Valid.ext` is what makes comparing the ranges
+  sound: two valid lists with the same values are equal, so any
+  difference in the ranges is a bug in the Rust code.
+- **The tie between model and code is the weak link, as in Cedar.** The
+  model can be right while the code differs from it on inputs the
+  generator never makes: anything near `u32::MAX` with the informed
+  generator, any touching ranges with the uniform one. An Aeneas proof
+  has no such gap. It also proves that nothing panics, which the model
+  cannot say about the Rust code.
+
 ## Nonlinear arithmetic: Barrett reduction
 
 `src/barrett.rs` reduces `x: u32` modulo `q` without dividing: `new(q)`

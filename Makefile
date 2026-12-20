@@ -18,6 +18,11 @@
 # Property-based testing (see README, "Property-based testing"):
 #   make pbt-demo        proptest against the planted bugs: which are found
 #   make plausible-demo  Plausible on the extracted buggy Lean: expected to fail
+#
+# A proved model plus differential testing, model/ (see README, "A proved model"):
+#   make model              build the Lean model of IntervalSet, check its proofs' axioms
+#   make differential       the Rust IntervalSet against the compiled model
+#   make differential-demo  the planted interval-set bug, against the model
 #   make go-pbt-demo     rapid and Go's fuzzer against go/demo's planted bugs
 #
 # A lock-free ring buffer, spsc/ (see README, "Concurrency without a lock"):
@@ -41,6 +46,7 @@
 #   make gobra-demo-check  the same, for Gobra
 #   make loom-demo-check   loom still reports both planted bugs of spsc/
 #   make ts-demo-check     every tool still finds each bug planted in ts/demo
+#   make differential-demo-check  the model still finds the planted interval-set bug
 #   make check-trusted     no verifier escape hatches (trusted, assume, sorry…) in verified code
 #   make spec-mutations    weaken each spec in turn, see which checks notice (~1 h; not in CI)
 #   make report-page       the one-page summary of REPORT.md, in target/report-page/
@@ -49,7 +55,7 @@ export PATH := $(HOME)/.elan/bin:$(PATH)
 LAKE := cd lean && lake
 
 .PHONY: all test extract verify demo check-fresh demo-check verus verus-demo verus-demo-check ts-db ts-db-stop ts-db-check \
-  gobra gobra-demo gobra-demo-check check-trusted spec-mutations report-page pbt-demo plausible-demo go-pbt-demo \
+  gobra gobra-demo gobra-demo-check model differential differential-demo differential-demo-check check-trusted spec-mutations report-page pbt-demo plausible-demo go-pbt-demo \
   loom loom-demo-check spsc-demo reservations-loom reservations-stress ts-setup ts ts-demo ts-demo-check
 
 all: test extract verify
@@ -93,6 +99,28 @@ plausible-demo:
 
 go-pbt-demo:
 	cd go && go run ./demo/pbt
+
+MODEL_LAKE := cd model && lake
+
+model:
+	$(MODEL_LAKE) build
+	@$(MODEL_LAKE) env lean CheckAxioms.lean | tee /dev/stderr | \
+	  (! grep -q sorryAx) || \
+	  { echo "model: a proof depends on sorry" >&2; exit 1; }
+
+differential: model
+	cargo test -q --test differential -- --ignored
+
+DIFFERENTIAL_DEMO := cd demo && cargo run -q --release --example differential
+
+differential-demo: model
+	$(DIFFERENTIAL_DEMO)
+
+# Comparing the ranges with the informed generator must find the planted
+# bug in every run.
+differential-demo-check: model
+	@$(DIFFERENTIAL_DEMO) | grep -q '^| IntervalSet vs model, ranges | informed | 20/20 |' && \
+	  echo "differential demo: the model finds the planted interval-set bug"
 
 check-fresh: extract
 	@git diff --exit-code -- lean/ || \

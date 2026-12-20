@@ -534,6 +534,18 @@ test` runs them against the fixed code, and `make go-pbt-demo` against
 the planted bugs of `go/demo`, both with rapid and with Go's
 coverage-guided fuzzer.
 
+## A proved model
+
+`model/` takes the approach of AWS Cedar: an executable Lean model of
+`IntervalSet`, written for clarity (plain recursion over a list), with the
+same properties proved about it, in core Lean only. Lean compiles it into
+a program, and `pbt/differential.rs` checks the Rust code against it on
+random operations. `make differential` runs that check on the fixed crate,
+where the two must agree, and `make differential-demo` on the planted
+bug. The model and its proofs are ~250 lines against ~400 for the proof of
+the code, but the guarantee covers only the inputs the generator makes:
+see EVALUATION.md, "A proved model instead of proved code".
+
 ## Layout
 
 ```
@@ -581,6 +593,11 @@ pbt/properties.rs                the specs as proptest properties, with two gene
 tests/pbt.rs                     runs them against the fixed crate
 demo/examples/pbt.rs             runs them against the planted bugs, and reports
 lean/PlaygroundBuggy/Plausible.lean  the same checks with Plausible, on the extracted buggy Lean
+model/Model/IntervalSet.lean     a hand-written model of IntervalSet, and its proofs (core Lean)
+model/Main.lean                  the compiled model: operations in, results out
+pbt/differential.rs              the Rust IntervalSet against the compiled model
+tests/differential.rs            runs it against the fixed crate (make differential)
+demo/examples/differential.rs    runs it against the planted bug, and reports
 spsc/src/lib.rs                  a lock-free SPSC ring buffer, and its planted bugs
 spsc/tests/loom.rs               every interleaving of it, with loom
 spsc/examples/stress.rs          a stress test of it and of its planted bugs

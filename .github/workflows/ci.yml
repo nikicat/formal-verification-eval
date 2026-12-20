@@ -119,6 +119,10 @@ jobs:
         run: make verify
       - name: Demo still finds the known bugs
         run: make demo-check
+      # The Cedar-style check: a proved Lean model of IntervalSet (core Lean
+      # only, same toolchain), and the Rust code tested against it.
+      - name: Proved model, and the Rust code tested against it
+        run: make differential differential-demo-check
 
   # The interval set in TypeScript (ts/): proved with LemmaScript's Lean
   # backend (Velvet 2 + Mathlib) and its Dafny backend, and model-checked

@@ -37,7 +37,7 @@ check Gobra '\btrusted\b|@\s*assume\b|^\s*assume\b|\binhale\b' \
 
 # Lean: unproved goals, new axioms, or code swapped in at run time.
 check Lean '\bsorry\b|\badmit\b|^\s*axiom\b|\bnative_decide\b|\bimplemented_by\b|@\[extern' \
-	lean/Playground/Spec.lean lean/Playground/SpecChecks.lean lean/Playground/IntervalSet.lean lean/Playground/Barrett.lean lean/Playground/Montgomery.lean lean/Playground/Bst.lean lean/Idioms/Spec.lean
+	lean/Playground/Spec.lean lean/Playground/SpecChecks.lean lean/Playground/IntervalSet.lean lean/Playground/Barrett.lean lean/Playground/Montgomery.lean lean/Playground/Bst.lean lean/Idioms/Spec.lean model/Model/IntervalSet.lean model/Main.lean
 
 # LemmaScript (TypeScript): `//@ assume` and `//@ havoc` add facts, `//@ extern`
 # and `//@ skip` take a function on trust; and the hand-written Lean, as above.
