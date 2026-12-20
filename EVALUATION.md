@@ -1046,9 +1046,8 @@ tools, Gobra most of it).
 | Verus, with contract tests | ✅ contract test | ✅ contract test | ✅ contract test | ✅ |
 | Gobra | ✅ spec check | ✅ spec check | ✅ spec check | ✅ spec check |
 | LemmaScript (Dafny) | ❌ nothing | ❌ nothing: `lsc regen` merges the new `requires` into the hand-written proof, which still verifies | ❌ nothing | not run |
-| proptest | ❌ nothing | n/a | n/a | not run |
-| fast-check | ❌ nothing | n/a | n/a | not run |
-| tla-ts | ❌ nothing | n/a | n/a | not run |
+| proptest, fast-check, tla-ts, first | ❌ nothing | n/a | n/a | not run |
+| proptest, fast-check, tla-ts, with wrong implementations | ✅ the wrong-implementation check: "always 0" passes the weakened property | n/a | n/a | not run |
 
 - **What catches drift is a spec check that goes through the contract.**
   Gobra's `specTestIsqrt` calls `Isqrt(131072)` and proves `r == 362` from
@@ -1080,15 +1079,24 @@ tools, Gobra most of it).
   has to meet it. A precondition that still admits the test's input
   (`n < 200000` for `131072`) would get past one call, which is why
   `isqrt` is also checked at `u32::MAX`.
-- **Properties drift the same way.** A PBT property or a tla-ts invariant
-  with a conjunct dropped still passed, and the demos still found their
-  planted `isqrt` bugs, which overflow or hang rather than return a wrong
-  answer.
+- **Properties drift the same way, and for a plainer reason.** A property
+  is the spec, and it only ever runs against the code, which is still
+  right; nothing else states the spec, so a weaker property passes. The
+  demos still found their planted `isqrt` bugs, because those overflow or
+  hang rather than return a wrong number. The countermeasure is wrong code
+  on purpose: the `isqrt` property (`tests/pbt.rs`, `arith.test.ts`) and
+  invariant (`src/arith.wrong.tla.ts`, sharing `src/arith.invariants.ts`
+  with the model of the code) now run against three wrong
+  implementations, "always 0", "one too few" and "one too many", each of
+  which must be rejected. With a conjunct dropped, "always 0" gets through,
+  and the rerun caught the edit in all three tools. Mutation testing
+  (cargo-mutants, Stryker) would generate such wrong code automatically.
 
 So the countermeasure is cheap: for each function, a spec check that
 *calls* it with a fixed input and proves the exact answer from the
 contract alone, as `go/sorted/spec_checks.go` does and as Lean and Verus
-now do. LemmaScript and the property-based tools have no such check here.
+now do; for a property, a few wrong implementations it must reject.
+LemmaScript has no such check here.
 
 ## Findings
 

@@ -241,6 +241,11 @@ ts:
 	$(TS_DAFNY) src/bst.ts
 	$(TS_NPX) tla src/intervalSet.tla.ts
 	$(TS_NPX) tla src/arith.tla.ts
+	@# Wrong isqrts, which the invariant must reject: a violation is the pass.
+	@($(TS_NPX) tla src/arith.wrong.tla.ts) 2>&1 | grep -q 'Invariant someWrongAccepted is violated'; s=$$?; \
+	  rm -f ts/src/*_TTrace_*; test $$s -eq 0 || \
+	  { echo "tla-ts: the isqrt invariant accepts a wrong isqrt" >&2; exit 1; }; \
+	  echo "tla-ts: the isqrt invariant rejects every wrong isqrt"
 	$(TS_NPX) tla src/bst.tla.ts
 	$(TS_NPX) tla src/reservations.tla.ts
 	ts/scripts/orders-models.sh

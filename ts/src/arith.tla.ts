@@ -8,6 +8,7 @@
  *     npx tla src/arith.tla.ts
  */
 import { barrettM, barrettReduce, isqrt, montgomeryQinv, montgomeryReduce } from "./arith.ts";
+import { isqrtOk } from "./arith.invariants.ts";
 
 /** Moduli: Barrett takes any above 1; Montgomery the odd ones. */
 type Q = 2 | 3 | 5 | 7 | 9 | 11 | 13;
@@ -28,8 +29,7 @@ export const montgomery = (q: Q, x: X) => {
 };
 
 export const sqrt = (n: X) => {
-  const r = isqrt(n);
-  if (!(r * r <= n && n < (r + 1) * (r + 1))) ok = false;
+  if (!isqrtOk(n, isqrt(n))) ok = false; // the invariant is in arith.invariants.ts
 };
 
 export const correct = () => ok;

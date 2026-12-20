@@ -12,6 +12,23 @@ const R = r32();
 
 test("isqrt is the integer square root", () => fc.assert(isqrtCorrect(impl)));
 
+// The property against wrong implementations, each of which it must reject.
+// A property, like a spec, can be weakened by an edit and still pass on
+// correct code; only wrong code shows that it got weaker (EVALUATION.md,
+// "Spec drift, measured"). "Always 0" and "one too few" meet r·r ≤ n and
+// break only n < (r+1)²; "one too many" breaks only r·r ≤ n.
+test("the isqrt property rejects wrong implementations", () => {
+  const wrong: [string, (n: number) => number][] = [
+    ["always 0", () => 0],
+    ["one too few", (n) => Math.max(impl.isqrt(n) - 1, 0)],
+    ["one too many", (n) => impl.isqrt(n) + 1],
+  ];
+  for (const [name, isqrt] of wrong) {
+    const out = fc.check(isqrtCorrect({ ...impl, isqrt }), { seed: 1 });
+    assert.ok(out.failed, `the isqrt property accepts a wrong isqrt: ${name}`);
+  }
+});
+
 test("Barrett reduction is x mod q", () => fc.assert(barrettCorrect(impl)));
 
 // The number gap. Dafny proves both `number` reductions, because to

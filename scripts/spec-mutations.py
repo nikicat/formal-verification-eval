@@ -88,9 +88,9 @@ MUTATIONS = {
          "    return r * r <= n;\n  });"),
     ],
     "tla-ts": [
-        (ISQRT, "drop a conjunct", "ts/src/arith.tla.ts",
-         "  if (!(r * r <= n && n < (r + 1) * (r + 1))) ok = false;",
-         "  if (!(r * r <= n)) ok = false;"),
+        (ISQRT, "drop a conjunct", "ts/src/arith.invariants.ts",
+         "  return r * r <= n && n < (r + 1) * (r + 1);",
+         "  return r * r <= n;"),
     ],
 }
 
@@ -124,13 +124,15 @@ CHECKS = {
     "tla-ts": [
         ("model", "cd ts && npx --no-install tla src/arith.tla.ts | grep -q 'No error has been found'"),
         ("demo model finds the hang", "cd ts && npx --no-install tla demo/arith.isqrt.tla.ts | grep -q 'A loop never ends'"),
+        ("model of wrong isqrts", "cd ts && npx --no-install tla src/arith.wrong.tla.ts | grep -q 'Invariant someWrongAccepted is violated'"),
     ],
 }
 
 # Files a check may regenerate, restored with the mutated file.
 GENERATED = {"lemmascript": ["ts/src/arith.dfy", "ts/src/arith.dfy.gen"]}
 # Leftovers a check may create, removed after each run.
-LEFTOVERS = {"lemmascript": ["ts/src/arith.dfy.merged", "ts/src/arith.dfy.base"]}
+LEFTOVERS = {"lemmascript": ["ts/src/arith.dfy.merged", "ts/src/arith.dfy.base"],
+             "tla-ts": ["ts/src/*_TTrace_*"]}
 
 
 LIMIT = 1200  # seconds per check; a check that runs longer counts as failed
@@ -168,8 +170,9 @@ def main(tools):
             finally:
                 for f, t in saved.items():
                     (ROOT / f).write_text(t)
-                for f in LEFTOVERS.get(tool, []):
-                    (ROOT / f).unlink(missing_ok=True)
+                for pattern in LEFTOVERS.get(tool, []):
+                    for f in ROOT.glob(pattern):
+                        f.unlink()
             verdict = ", ".join(caught) if caught else "**nothing**: only review"
             rows.append(f"| {tool} | `{fn}`: {kind} | {verdict} | {time.time() - start:.0f} s |")
             print(rows[-1], flush=True)

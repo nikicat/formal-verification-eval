@@ -21,7 +21,13 @@ type Outcome = Result<(), TestCaseError>;
 // ---- isqrt: the largest r with r·r ≤ n ----
 
 fn isqrt_prop(n: u32) -> Outcome {
-    let r = sut::isqrt(n) as u64;
+    isqrt_holds(sut::isqrt, n)
+}
+
+/// The property for any implementation: `tests/pbt.rs` also runs it against
+/// wrong ones, which it must reject (see `property_rejects_wrong_isqrt`).
+fn isqrt_holds(isqrt: fn(u32) -> u32, n: u32) -> Outcome {
+    let r = isqrt(n) as u64;
     prop_assert!(r * r <= n as u64 && (r + 1) * (r + 1) > n as u64, "isqrt({n}) = {r}");
     Ok(())
 }
