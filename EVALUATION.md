@@ -1080,9 +1080,9 @@ Two checks, each per style and isolation level:
 | Style, isolation level | Stock conserved (Postgres / model) | Quota kept (Postgres / model) |
 |---|---|---|
 | naive, read committed | **broken**: lost update, within ~4 cases / 15-state trace | **broken** within ~2 cases / 15-state trace |
-| naive, repeatable read | holds, 300 cases / 3 401 states | **broken**: write skew, within ~2–17 cases / 15-state trace |
-| naive, serializable | holds, 300 cases / 3 449 states | holds, 300 cases / 3 449 states |
-| locking, read committed | holds, 300 cases / 2 897 states | holds, 300 cases / 2 897 states |
+| naive, repeatable read | holds, 300 cases / 3 305 states | **broken**: write skew, within ~2–17 cases / 15-state trace |
+| naive, serializable | holds, 300 cases / 3 353 states | holds, 300 cases / 3 353 states |
+| locking, read committed | holds, 300 cases / 2 637 states | holds, 300 cases / 2 637 states |
 
 - **The model and Postgres agree on all eight.** These are the textbook
   anomalies: read committed loses an update when two transactions both
