@@ -1,7 +1,10 @@
 // The tests of `src/interval_set.rs`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fc from "fast-check";
+import * as impl from "./intervalSet.ts";
 import { contains, insertRange, removeRange, valid, type Range } from "./intervalSet.ts";
+import { anyEnd, intervalSetCorrect, smallEnd } from "./intervalSet.check.ts";
 
 test("insert and contains", () => {
   let s: Range[] = [];
@@ -64,6 +67,11 @@ test("matches a bitmap on random inserts and removes", () => {
       for (let x = 0; x < 64; x++) assert.equal(contains(s, x), bits[x], `x = ${x}`);
     }
   }
+});
+
+test("the fast-check property, with both generators", () => {
+  fc.assert(intervalSetCorrect(impl, anyEnd), { numRuns: 1000 });
+  fc.assert(intervalSetCorrect(impl, smallEnd), { numRuns: 1000 });
 });
 
 // The number gap (task Tkayqc). The proofs take every `number` to be an

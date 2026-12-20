@@ -405,4 +405,4 @@ ts-demo-check:
 	  echo "ts demo: tla-ts finds the hang, Montgomery's, the BST's and the pump's bugs, and misses Barrett's (outside 32-bit bounds)"; \
 	  s=$$?; rm -f ts/demo/*_TTrace_*; test $$s -eq 0
 	@cd ts && node demo/ports.pbt.ts >/dev/null && \
-	  echo "ts demo: fast-check finds the ports' bugs and the pump's, and the NTT moduli miss Montgomery's"
+	  echo "ts demo: fast-check finds the ports' bugs, the interval set's and the pump's, and the NTT moduli miss Montgomery's"

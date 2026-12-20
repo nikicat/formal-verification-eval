@@ -1245,6 +1245,31 @@ The numbers in brackets are the median cases to the first failure.
   collecting its report from the worker process) took more: ~300 lines.
   Checking the fixed code in `go test` adds only a 24-line test file.
 
+### TypeScript: fast-check
+
+`ts/src/intervalSet.check.ts` states the interval set's specs as a
+fast-check property, as `interval_set_prop` and `intervalSetProp` do (task
+Tn61np): after each operation the ranges are non-empty, sorted and apart,
+and `contains` agrees with a model of every operation so far at `a ± 1`
+and `b ± 1`. It draws `removeRange` too, half the time, since the
+TypeScript has it. `intervalSet.test.ts` runs it on the code, 1 000 cases
+per generator; `demo/ports.pbt.ts` runs it 20 times, up to 10 000 cases
+each, against the planted bug of `ts/demo/intervalSet.ts`.
+
+| Bug | fast-check, plain (ends over `u32`) | fast-check, informed (ends below 32) |
+|---|---|---|
+| Interval set: touching ranges not merged | 1–5 of 20 (~900–5 300 cases) | 20/20 (~55–105 cases) |
+
+- **fast-check sits between proptest and rapid.** Its integer generator
+  leans towards small values less than rapid's, so the plain generator
+  finds the bug in a few runs, where rapid finds it in all and proptest
+  in none.
+- **Drawing removes makes the bug rarer.** The informed generator needs
+  ~4 times proptest's and rapid's cases (~22): only an insert can make two
+  ranges touch, and here half the operations are removes. A property
+  that covers more of the API catches each single bug later.
+- **Cost.** 37 lines; ~35 s for the 40 runs of the demo.
+
 ## Spec drift, measured
 
 A spec drifts when an edit leaves it weaker than what was meant, and
