@@ -616,7 +616,7 @@ go/sorted/sorted_test.go         Go tests (run with -race)
 go/arith/                        Barrett and Montgomery reduction in Go, verified with Gobra and Perennial
 go/demo/demo.go                  the original buggy code in Go, and a racy insert
 go/demo/arith.go                 their planted bugs: m rounded up, three Newton steps
-scripts/boogie-time-limit.sh     a time limit per goal for the Gobra demo, which would run forever without it
+scripts/boogie-time-limit.sh     a time limit per goal for Gobra, whose false goals would run forever without it
 go/demo/race/main.go             the race, reproduced with goroutines
 go/pbt/pbt.go                    the Go specs as rapid properties, with two generators each
 go/pbt/pbt_test.go               runs them against the fixed code

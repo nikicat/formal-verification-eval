@@ -205,11 +205,17 @@ GOBRA_IMAGE ?= ghcr.io/viperproject/gobra@sha256:5e96431b06c2e6209aa767df9153bb4
 # only at the end.
 GOBRA_FLAGS := --overflow --backend CARBON --noStreamErrors \
   --projectRoot /work -m github.com/nikicat/formal-verification-eval/go -I /work
-GOBRA := $(CONTAINER) run --rm -v $(CURDIR)/go:/work:Z $(GOBRA_IMAGE) $(GOBRA_FLAGS)
-# For the demo: a time limit per goal (see scripts/boogie-time-limit.sh).
-GOBRA_LIMITED := $(CONTAINER) run --rm -v $(CURDIR)/go:/work:Z \
-  -v $(CURDIR)/scripts/boogie-time-limit.sh:/boogie-time-limit.sh:Z $(GOBRA_IMAGE) \
+# A time limit per goal, with retries (see scripts/boogie-time-limit.sh):
+# without one, a goal Z3 cannot refute runs forever. A timeout is reported
+# as an internal error that names the function ("Verification of
+# 'F_..._F' timed out"), with no line. The demo has a goal that must time
+# out, so it gets one shorter try.
+GOBRA_RUN = $(CONTAINER) run --rm -v $(CURDIR)/go:/work:Z \
+  -v $(CURDIR)/scripts/boogie-time-limit.sh:/boogie-time-limit.sh:Z \
+  -e BOOGIE_TIME_LIMIT=$(1) -e BOOGIE_TRIES=$(2) $(GOBRA_IMAGE) \
   $(GOBRA_FLAGS) --boogieExe /boogie-time-limit.sh
+GOBRA := $(call GOBRA_RUN,120,3)
+GOBRA_DEMO := $(call GOBRA_RUN,60,1)
 GOBRA_ERRORS := ERROR viper.gobra.Gobra - \t<
 GOBRA_TIMEOUT := Verification of 'NewMontgomery_[0-9a-f]*_F' timed out
 
@@ -221,16 +227,21 @@ gobra:
 # Expected to fail: one error per bug (the four original ones, a race, and
 # Barrett's rounded-up m), plus a timeout for the three-step Montgomery.
 gobra-demo:
-	-$(GOBRA_LIMITED) -p /work/demo 2>&1 | grep -P -A1 "$(GOBRA_ERRORS)|$(GOBRA_TIMEOUT)"
+	-$(GOBRA_DEMO) -p /work/demo 2>&1 | grep -P -A1 "$(GOBRA_ERRORS)|$(GOBRA_TIMEOUT)"
 	cd go && go run ./demo/race
 
 GOBRA_DEMO_BUGS := 6
+# Two attempts: a goal that should fail at once sometimes takes longer than
+# the limit instead (see scripts/boogie-time-limit.sh), and is then counted
+# as a timeout rather than as its error.
 gobra-demo-check:
-	@out=$$($(GOBRA_LIMITED) -p /work/demo 2>&1); \
+	@for try in 1 2; do \
+	  out=$$($(GOBRA_DEMO) -p /work/demo 2>&1); \
 	  n=$$(printf '%s\n' "$$out" | grep -c -P '$(GOBRA_ERRORS)'); \
 	  t=$$(printf '%s\n' "$$out" | grep -c -P "^stdin.bpl.*$(GOBRA_TIMEOUT)"); \
 	  echo "gobra demo: $$n errors (expected $(GOBRA_DEMO_BUGS)), $$t timeout (expected 1)"; \
-	  test "$$n" -eq $(GOBRA_DEMO_BUGS) && test "$$t" -eq 1
+	  test "$$n" -eq $(GOBRA_DEMO_BUGS) && test "$$t" -eq 1 && exit 0; \
+	done; exit 1
 
 # Goose and Perennial (perennial/). The first `lake build` builds Perennial
 # itself: about 13 minutes, 57 CPU-minutes.

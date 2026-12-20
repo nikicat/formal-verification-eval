@@ -25,9 +25,12 @@ package sorted
 // Arithmetic lemmas for Isqrt, each proved on its own in a small context:
 // Z3 does not find these facts about products and division by itself.
 
-// Division: q = n/m satisfies q*m <= n < q*m + m.
+// Division: q = n/m satisfies q*m <= n < q*m + m. The remainder's bounds
+// come first, as in arith.LemmaDivMod: from them the rest is linear. Without
+// them Z3 took anywhere from 1 s to over 15 minutes (EVALUATION.md).
 ghost
 requires 0 <= n && 0 < m
+ensures n == (n / m) * m + n % m && 0 <= n % m && n % m < m
 ensures (n / m) * m <= n && n < (n / m) * m + m
 decreases
 func LemmaDiv(n, m integer) {

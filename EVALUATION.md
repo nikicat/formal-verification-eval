@@ -333,10 +333,25 @@ planted bugs.
   Montgomery proof (a multiplier of 8 where 1 was right, so a precondition
   was false) showed up as a timeout, not as an error. The three-step Montgomery of the demo does too: the
   proof that `q·qinv ≡ -1 (mod 2³²)` is false, and Z3 searches for ever.
-  `make gobra-demo-check` gives Boogie a 60 s limit per goal
+  `make gobra` and `make gobra-demo-check` give Boogie a limit per goal
   (`scripts/boogie-time-limit.sh`); Gobra then reports "timed out", as an
-  internal error with no source position. Verus has a resource limit and
-  reports a failed assertion at its line.
+  internal error that names the function but no line. Verus has a
+  resource limit and reports a failed assertion at its line.
+- **A correct proof's time is heavy-tailed, so a limit needs retries.**
+  `go/sorted`, run as `make gobra` runs it (8 goals at a time), verified in
+  4–8 s in most runs, but in 2 of 10 one goal took 243 s, or ran into a
+  600 s limit; a fresh Z3 per goal (`/restartProver`) did not change that.
+  `go/arith` never took over 11 s. A fixed limit would fail correct proofs
+  at random. So `make gobra` gives each goal 120 s and reruns a run that
+  timed out with another Z3 seed, up to 3 times; a goal that cannot be
+  proved times out on every try. The demo, whose three-step Montgomery
+  must time out, gets one 60 s try, and `make gobra-demo-check` two
+  attempts: a goal that should fail at once also, rarely, times out.
+- **One lemma was most of the tail.** `go/sorted`'s division lemma
+  (`LemmaDiv`, `q·m ≤ n < q·m + m`) took 37 s, 63 s or under 1 s, by Z3
+  seed, and over 15 minutes in one parallel run. Stated with the
+  remainder's bounds first, as `LemmaDivMod` in `go/arith` is, it takes
+  under 1 s.
 - **Gobra v26.09's gaps, each worked around where it applies:** it cannot
   parse digit separators (`0x1_0000_0000`); it does not relate `>>` to
   division, so shifts are written as divisions; and it knows neither bound
