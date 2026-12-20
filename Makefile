@@ -281,10 +281,20 @@ ts-setup:
 	test -x $(DAFNY_DIR)/dafny || { mkdir -p $(DAFNY_DIR)/.. && cd $(DAFNY_DIR)/.. && \
 	  gh release download v$(DAFNY_VERSION) -R dafny-lang/dafny -p '*x64-ubuntu-22.04.zip' && unzip -q dafny-*.zip; }
 
-# lsc regenerates the Lean of src/ and demo/; it must match what is committed.
+# The files lsc writes: Lean definitions and specs, Dafny (the merged .dfy
+# also holds hand-written proof), and the runtime guard.
+TS_GENERATED = $(wildcard $(addprefix ts/src/*,$(TS_GEN_SUFFIXES)) $(addprefix ts/demo/*,$(TS_GEN_SUFFIXES)))
+TS_GEN_SUFFIXES := .def.lean .types.lean .spec.lean .dfy.gen .dfy .guarded.ts
+TS_GEN_SNAPSHOT := ts/.lake/gen-snapshot
+
+# lsc regenerates the Lean and Dafny of src/ and demo/; regenerating must
+# change nothing. The generated files are compared with a snapshot taken
+# just before, not with git, so uncommitted hand-written edits do not count.
 ts:
 	cd ts && npm test
 	$(TS_NPX) tsc --noEmit -p .
+	@rm -rf $(TS_GEN_SNAPSHOT) && mkdir -p $(TS_GEN_SNAPSHOT) && \
+	  cp --parents $(TS_GENERATED) $(TS_GEN_SNAPSHOT)/
 	$(TS_NPX) lsc gen --backend=lean src/intervalSet.ts
 	$(TS_NPX) lsc gen --backend=lean demo/intervalSet.ts
 	$(TS_NPX) lsc gen --backend=dafny src/intervalSet.ts
@@ -294,7 +304,9 @@ ts:
 	  ($(TS_NPX) lsc gen --backend=dafny demo/$$f.ts) || exit 1; done
 	$(TS_NPX) lsc guard src/intervalSet.ts
 	sed -i 's#"\./intervalSet\.js"#"./intervalSet.ts"#' ts/src/intervalSet.guarded.ts
-	@git diff --exit-code -- ts/src ts/demo || \
+	@stale=0; for f in $(TS_GENERATED); do \
+	  cmp -s "$$f" "$(TS_GEN_SNAPSHOT)/$$f" || { diff -u "$(TS_GEN_SNAPSHOT)/$$f" "$$f"; stale=1; }; \
+	  done; test $$stale -eq 0 || \
 	  { echo "ts: generated Lean, Dafny or guard is stale; run 'make ts' and commit" >&2; exit 1; }
 	$(TS_LAKE) build
 	@$(TS_LAKE) env lean Axioms.lean | tee /dev/stderr | \
