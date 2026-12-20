@@ -44,7 +44,7 @@ Each has planted bugs that must keep failing in CI.
 | Cost of a change | 🟡 more rounds, but local | ✅ local, few runs | n/a: no `IntervalSet` proof to change | 🟡 local, but more lines: `RemoveRange` in Go, 4 rounds to repair and 4 for the new proof | 🟡 `removeRange` in TypeScript, ~16 min: a shared helper had to go (callers see only its contract); `lsc regen` kept the proof but not across a changed line | ✅ none | ✅ none | ✅ none |
 | Drift from the shipped code | ✅ regenerated and diffed in CI | ✅ none when the shipped file is annotated; ❌ in transcriptions | ✅ none | ✅ regenerated and diffed in CI | ✅ regenerated and diffed in CI | ✅ runs the shipped code | ✅ runs the shipped code | ✅ runs the shipped code |
 | Spec drift (a spec weakened by an edit; measured) | ✅ 4 of 4 with contract tests (0 of 4 before: two only because a tactic broke) | ✅ 4 of 4 with contract tests (1 of 4 before) | ✅ 4 of 4: spec checks call the function and prove its answer | ✅ 4 of 4 with contract tests (0 of 4 before: two only because a tactic broke) | ✅ 4 of 4 with contract tests (0 of 3 before) | n/a: no spec | ✅ 1 of 1 with wrong implementations (0 before) | ✅ 2 of 2 with wrong implementations (0 before) |
-| Idiomatic code | 🟡 4 of 12 Rust idioms as written | ✅ 9 of 12 | 🟡 | ✅ all the Go here as written (`append`, slicing, `min`, `max`, `sync.Mutex`), but for struct copies between two memory places | 🟡 pdd-kit's stricter rules refused it | ✅ | ✅ | ✅ |
+| Idiomatic code | 🟡 4 of 12 Rust idioms as written | ✅ 9 of 12 | 🟡 | ✅ all the Go here as written (`append`, slicing, `min`, `max`, `sync.Mutex`), but for struct copies between two memory places | 🟡 pdd-kit's stricter rules refused it; it took a 21-line rewrite, mostly guards that never fire | ✅ | ✅ | ✅ |
 | Deep math (modular, `ZMod`) | ✅ | 🟡 sliced for Z3 | 🟡 Barrett and Montgomery, every congruence a written-out multiplier; a false goal spins until a time limit | 🟡 Barrett and Montgomery in core Lean: no `ZMod`; `grind` checks each ring identity, divisibility by written-out witnesses; a false goal fails at once | 🟡 Montgomery in `bigint`, Dafny: ~130 hand-written lines, each congruence a written-out multiplier | ❌ | ❌ | 🟡 finds bugs, proves nothing |
 | Concurrency, locks | ❌ single-threaded model | ✅ | ✅ | ✅ | ❌ | ✅ | 🟡 steps split by hand | ❌ |
 | Async code (races at `await`) | ❌ no `async`: Charon drops coroutines, Aeneas emits no functions | 🟡 `async fn` and `.await` verify, as sequential code; the races only in a threaded transcription, with ghost tokens per handler (two handlers) | n/a: Go has goroutines, not `await` (see locks) | n/a, as for Gobra | ❌ rejects `await` | 🟡 the same service with threads for handlers: every interleaving of the real code, 0.4 s; not the async runtime itself | 🟡 skips async functions: a hand-written step model | ✅ fast-check's scheduler, on the real code (random, not exhaustive) |
@@ -206,7 +206,9 @@ whose correctness is not a property of the code alone.
     proves an idealized JavaScript. With Dafny, its proof was a quarter
     the length of its Lean proof.
   - **pdd-kit** adds checks that close the model gaps, but refuses
-    idiomatic code, and it is heavy to run.
+    idiomatic code, and it is heavy to run. Its trust gate passed once the
+    code carried guards that never fire, to satisfy rules that are
+    syntactic.
   - **For async code over shared state**, nothing verifies the code as
     written. fast-check's scheduler finds races at `await`s on the real
     code, in a few cases each. A tla-ts model of the protocol, one step

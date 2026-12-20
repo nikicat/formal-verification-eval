@@ -38,7 +38,7 @@ measurements, as of December 2026; the verdict across languages is in
 | [Gobra](https://github.com/viperproject/gobra) | Go | Specs are Go comments (`// @ …`); Gobra encodes them into Viper; Z3 (via Silicon) or Boogie (via Carbon) proves them. | v26.09, Carbon backend |
 | [Goose](https://github.com/goose-lang/goose) + [Perennial](https://github.com/mit-pdos/perennial) | Go | goose translates the Go into GooseLang, a model of Go in Lean 4; you prove Iris separation-logic triples about it, with Perennial's tactics. | Perennial `24604b5` (its Lean 4 port, with goose), Lean v4.37.0 |
 | [LemmaScript](https://github.com/midspiral/LemmaScript) | TypeScript | Specs are `//@` comments; `lsc` translates the file into Lean (Velvet 2) or Dafny; you prove the obligations. | 0.6.23, Lean v4.35.0 |
-| [pdd-kit](https://github.com/githubnext/pdd-kit) | Rust, TypeScript, C, C#, Lean | An agent workflow around Verus, LemmaScript, Pulse and TLA+, plus checks of what each one trusts. | `9cd3dc5` (source), tools only |
+| [pdd-kit](https://github.com/githubnext/pdd-kit) | Rust, TypeScript, C, C#, Lean | An agent workflow around Verus, LemmaScript, Pulse and TLA+, plus checks of what each one trusts. | `6f0c5da` (source), tools only: its report and trust gate, with its pinned tools |
 | [tla-ts](https://github.com/aidenybai/tla-ts) | TypeScript | Translates the code into TLA+ and model-checks it, within bounds. | 0.0.22 |
 | [fast-check](https://fast-check.dev) | TypeScript | Property-based testing; its scheduler controls the order in which promises resolve. | 4.11.0 |
 | [PostgreSQL](https://www.postgresql.org) | SQL | The database the transactional version runs against, per isolation level. | 18.7, image pinned by digest |
@@ -636,10 +636,10 @@ contracts name and the tests run. Three tools check this one file:
 
 | | LemmaScript (Lean) | LemmaScript (Dafny) | pdd-kit | tla-ts |
 |---|---|---|---|---|
-| Result | proved: `valid` is kept, `insertRange` adds exactly `[a, b)`, `removeRange` removes exactly `[a, b)`, `contains` is exactly membership | proved: the same contracts | **refused** the unit, so it would stay "a trusted boundary with tests" | no violation in any of the 64 reachable sets |
-| What it covers | integer bounds, any number of ranges, in LemmaScript's model of JavaScript (below) | the same; Dafny also checks every array read is in range | — | bounds 0..6, every order of inserts and removes, real JavaScript semantics |
-| Hand-written | 40 `//@` lines in the TypeScript; ~190 lines of Lean lemmas and ~250 of proof (~100 and ~165 before `removeRange`) | the same `//@` lines, a 3-line helper (below), ~140 lines of Dafny: 5 short lemmas, the membership witnesses, and `removeRange`'s case analysis (~67 before) | — | a 24-line model, no proof |
-| Check time | ~20 s from clean with Mathlib cached, ~2 s after a change | ~8 s (~3 s before `removeRange`) | ~10 s for its report | ~7 s |
+| Result | proved: `valid` is kept, `insertRange` adds exactly `[a, b)`, `removeRange` removes exactly `[a, b)`, `contains` is exactly membership | proved: the same contracts | refused the code as written; accepted it after a 21-line rewrite (`ts/pdd`): no refusal in its report, and its trust gate passed | no violation in any of the 64 reachable sets |
+| What it covers | integer bounds, any number of ranges, in LemmaScript's model of JavaScript (below) | the same; Dafny also checks every array read is in range | as LemmaScript (Lean), on its pinned `lsc` 0.6.19 and Lean 4.34, plus its checks that the TypeScript keeps to what the model translates faithfully | bounds 0..6, every order of inserts and removes, real JavaScript semantics |
+| Hand-written | 40 `//@` lines in the TypeScript; ~190 lines of Lean lemmas and ~250 of proof (~100 and ~165 before `removeRange`) | the same `//@` lines, a 3-line helper (below), ~140 lines of Dafny: 5 short lemmas, the membership witnesses, and `removeRange`'s case analysis (~67 before) | the rewrite (14 lines added, 7 changed); the Lean proof adjusted to `lsc` 0.6.19 (~75 lines, mostly renamed hypotheses), the lemmas unchanged | a 24-line model, no proof |
+| Check time | ~20 s from clean with Mathlib cached, ~2 s after a change | ~8 s (~3 s before `removeRange`) | ~10 s for its report, ~40 s for its trust gate (a Lean build and an axiom audit); ~5 min to set up from scratch | ~7 s |
 | Planted bug (a range touching on the right is not merged) | found: the proof breaks where it must show the next range starts after `b` | found: one error, at the same step (`ValidFromIntro`'s precondition) | — | found: a two-step trace, `insert(1,2)` then `insert(0,1)` |
 | Trusted | `lsc`'s translation and its model of JavaScript, Velvet's VC generator, the Lean kernel | `lsc`'s translation and model, Dafny, Boogie and Z3 | as LemmaScript, minus what its checks exclude | the TypeScript → TLA+ translation, the TLC port, the bounds |
 
@@ -694,14 +694,39 @@ contracts name and the tests run. Three tools check this one file:
   treats every object as plain data. Wrapping the call in a `Math`
   function (`Math.max(0, …)`) satisfied that rule but not the one for
   `nat` values, and three rounds of changes did not get the unit
-  accepted. Of the two proof routes, its rules are the careful one about
-  JavaScript, but they make it hard to index an array with what a
-  verified helper returns.
+  accepted at first.
+- **On its own terms it accepts the unit, after a 21-line rewrite, mostly
+  dead code**
+  (task Tn442a). With its pins (`lsc` 0.6.19, Lean 4.34) in a scratch Lake
+  package laid out as it expects, the report has no refusal left and
+  `trust` prints "trust account: justified": every function has a
+  kernel-checked proof, with no `sorry` and no unusual axiom. What it took
+  (`ts/pdd/src/intervalSet.ts`):
+  - an index from a helper is written `const r = Math.trunc(f(…)); if (r < 0)
+    return …; const i: Index = r;`. Each rule wants its own evidence: a
+    `Math` call to show a number, a guard to show at least 0, and neither
+    accepts the other's. The guard never fires, and `lsc` drops
+    `Math.trunc` on an integer, so in Lean the branch is `r < 0` on a
+    natural number;
+  - the binary search reads `s[mid]` only after `mid < s.length`;
+  - `safeInt` tests `Math.trunc(x) === x`, which the rules accept, where
+    `Math.floor(x) === x`, which gives the same answer for every `number`,
+    is refused.
+
+  The rules are syntactic, and the code they accept says less to a
+  reader: three guards that cannot fire. The proof moved less: the
+  lemmas were kept as they were, and the proof itself took renamed
+  hypotheses (`lsc` 0.6.19 names them differently), trivial proofs for
+  the 6 pure helpers (`trust` wants one per function), a line per dead
+  branch, and two rewrites, in 9 builds. `ts/scripts/pdd-kit.sh`
+  reproduces it. The agent workflow (`pdd-plan`, `pdd-prove`) was still
+  not tried: it installs into the agent.
 - **pdd-kit is heavy to run outside its installer.** Its tools need its
-  native module (a Rust build) even to print a report, and it pins its
-  own versions of everything: `lsc` 0.6.19 and Lean 4.34, while the
+  native module (a Rust build, ~2 min) even to print a report, and it pins
+  its own versions of everything: `lsc` 0.6.19 and Lean 4.34, while the
   current releases are 0.6.23 and 4.35. Its report refused to build a
-  project on Lean 4.35.
+  project on Lean 4.35. Its `install` fetches them, with Mathlib built,
+  into a 4.6 GB folder of its own (`PDD_KIT_TOOLS_HOME`), in ~1.5 min.
 - **tla-ts needs no annotations and runs the real code.** It describes
   JavaScript itself in TLA+ (its numbers, objects and exceptions), so it
   checks what the code does, not an idealized version of it. Like loom and property-based testing, it says

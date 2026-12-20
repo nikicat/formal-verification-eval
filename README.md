@@ -468,7 +468,9 @@ Aeneas cannot translate the queue. See [EVALUATION.md](EVALUATION.md).
 `ts/demo/` is a copy with the bug of `demo/src/interval_set.rs`: tla-ts
 finds it in two steps, and the proof of `src/` breaks on it at the same
 fact as in Lean and Verus, in both backends. `make ts` and `make ts-demo` run them. pdd-kit's
-own checks refuse the file; see [EVALUATION.md](EVALUATION.md).
+own checks refuse the file; `ts/pdd/` is the version they accept, and
+`ts/scripts/pdd-kit.sh` runs them, with pdd-kit's pinned tools. See
+[EVALUATION.md](EVALUATION.md).
 
 ## Async TypeScript
 
@@ -648,6 +650,7 @@ ts/src/reservations.ts           an async reservation service over shared entiti
 ts/src/stock.ts                  its pure step, proved with LemmaScript (Dafny)
 ts/src/arith.contract.ts         contract tests for isqrt, proved from its contract alone
 ts/src/orders.conformance.ts     the model of the isolation levels against Postgres, statement by statement
+ts/pdd/src/intervalSet.ts        the interval set rewritten until pdd-kit's report and trust gate accept it (ts/scripts/pdd-kit.sh)
 ts/src/intervalSet.check.ts      the interval set's specs as a fast-check property (intervalSet.test.ts, demo/ports.pbt.ts)
 ts/src/pump.ts                   an infusion pump's keypad, a UI reducer; pump.tla.ts checks every key sequence
 ts/demo/pump.ts                  the same with a mode-confusion bug: feature tests pass, tla-ts and fast-check find it
