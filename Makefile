@@ -263,7 +263,7 @@ goose-demo:
 	-$(GOOSE_LAKE) build FvEval.Demo 2>&1 | grep -A12 '^error: FvEval/Demo'
 
 goose-demo-check:
-	scripts/goose-demo-check.sh 5
+	scripts/goose-demo-check.sh 7
 
 # TypeScript. NODE_ENV=production would make npm skip the dev dependencies,
 # which are all there is.

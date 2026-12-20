@@ -30,3 +30,12 @@ open github_com.nikicat.formal_verification_eval.go.intervalset in
 #print axioms wp_trim
 open github_com.nikicat.formal_verification_eval.go.intervalset in
 #print axioms wp_RemoveRange
+
+open github_com.nikicat.formal_verification_eval.go.arith in
+#print axioms wp_NewBarrett
+open github_com.nikicat.formal_verification_eval.go.arith in
+#print axioms wp_Barrett_Reduce
+open github_com.nikicat.formal_verification_eval.go.arith in
+#print axioms wp_NewMontgomery
+open github_com.nikicat.formal_verification_eval.go.arith in
+#print axioms wp_Montgomery_Reduce
