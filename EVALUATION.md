@@ -25,8 +25,9 @@ code:
 - **Checks:** every toolchain runs in CI, and each has a demo with the
   original bugs that must keep failing.
 
-How the pieces fit is in the [README](README.md). This page is the verdict,
-as of December 2026.
+How the pieces fit is in the [README](README.md). This page has the
+measurements, as of December 2026; the verdict across languages is in
+[REPORT.md](REPORT.md).
 
 ## Tools and versions
 

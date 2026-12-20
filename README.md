@@ -20,9 +20,10 @@ The same functions and specs are also verified with
 comparison: see [Aeneas vs Verus](#aeneas-vs-verus). And in Go, with
 [Gobra](https://github.com/viperproject/gobra): see [Go: Gobra](#go-gobra).
 The interval set is also checked in TypeScript, with LemmaScript and
-tla-ts: see [TypeScript](#typescript). The verdict on all of them is in
-[EVALUATION.md](EVALUATION.md), and [REPORT.md](REPORT.md) compares the
-approaches across languages, with property-based testing as the baseline.
+tla-ts: see [TypeScript](#typescript). [REPORT.md](REPORT.md) is the
+verdict: the approaches compared across languages, with property-based
+testing as the baseline. [EVALUATION.md](EVALUATION.md) has the
+measurements behind it, tool by tool and example by example.
 
 ## The pipeline
 
