@@ -1,4 +1,8 @@
-// Package intervalset has src/interval_set.rs in Go, verified with Gobra.
+// Package intervalset has src/interval_set.rs in Go. Gobra could not
+// verify it; its annotations are the attempt (see EVALUATION.md). splice
+// and RemoveRange were added later, to measure the cost of a change in
+// Perennial, and have no Gobra annotations. Perennial's proofs are in
+// perennial/FvEval/Proof/IntervalSet.lean.
 //
 // A set of uint32 values stored as half-open ranges [Lo, Hi). The
 // invariant ("valid") is written out in each contract: every range is
@@ -128,30 +132,68 @@ func InsertRange(rs []Range, a, b uint32) (res []Range /*@, ghost i int, ghost j
 		}
 		j0++
 	}
-	res = make([]Range, i0+1+len(rs)-j0)
-	//@ invariant acc(rs, 1/4) && acc(res) && len(res) == i0 + 1 + len(rs) - j0
-	//@ invariant 0 <= k && k <= i0 && i0 <= j0 && j0 <= len(rs)
-	//@ invariant forall m int :: { &rs[m] } 0 <= m && m < k ==> res[m] == rs[m]
-	//@ decreases i0 - k
-	for k := 0; k < i0; k++ {
-		res[k] = rs[k]
-	}
-	res[i0] = Range{lo, hi}
-	//@ invariant acc(rs, 1/4) && acc(res) && len(res) == i0 + 1 + len(rs) - j0
-	//@ invariant 0 <= i0 && i0 <= j0 && j0 <= k && k <= len(rs)
-	//@ invariant forall m int :: { &rs[m] } 0 <= m && m < i0 ==> res[m] == rs[m]
-	//@ invariant res[i0] == Range{lo, hi}
-	//@ invariant forall m int :: { &rs[m] } j0 <= m && m < k ==> res[m-j0+i0+1] == rs[m]
-	//@ decreases len(rs) - k
-	for k := j0; k < len(rs); k++ {
-		res[k-j0+i0+1] = rs[k]
-	}
-	//@ assert forall m int :: { &res[m] } i0 < m && m < len(res) ==> res[m] == rs[m-i0-1+j0]
+	res = splice(rs, i0, []Range{{lo, hi}}, j0)
 	return res /*@, i0, j0 @*/
 }
 
-// MaxLen bounds the slices InsertRange accepts, so that len(rs)+1 cannot
-// overflow.
+// splice returns a new slice: rs[:i], then mid, then rs[j:].
+func splice(rs []Range, i int, mid []Range, j int) []Range {
+	res := make([]Range, i+len(mid)+len(rs)-j)
+	for k := 0; k < i; k++ {
+		// Through a local: goose refuses a struct copy from one memory
+		// place to another, which its semantics copies by value but the Go
+		// compiler does not when the two partly overlap.
+		r := rs[k]
+		res[k] = r
+	}
+	for k := 0; k < len(mid); k++ {
+		r := mid[k]
+		res[i+k] = r
+	}
+	for k := j; k < len(rs); k++ {
+		r := rs[k]
+		res[k-j+i+len(mid)] = r
+	}
+	return res
+}
+
+// firstStartingFrom returns the index of the first range from i on with
+// Lo >= b, or len(rs).
+func firstStartingFrom(rs []Range, i int, b uint32) int {
+	j := i
+	for j < len(rs) && rs[j].Lo < b {
+		j++
+	}
+	return j
+}
+
+// trim returns what is left of rs[i:j] outside [a, b): the part of rs[i]
+// before a, and the part of rs[j-1] after b, where they are not empty.
+func trim(rs []Range, i, j int, a, b uint32) []Range {
+	var mid []Range
+	if i < j {
+		first := rs[i]
+		if first.Lo < a {
+			mid = append(mid, Range{first.Lo, a})
+		}
+		last := rs[j-1]
+		if b < last.Hi {
+			mid = append(mid, Range{b, last.Hi})
+		}
+	}
+	return mid
+}
+
+// RemoveRange returns the ranges rs with every value of [a, b) removed,
+// as a new slice. It requires a < b.
+func RemoveRange(rs []Range, a, b uint32) []Range {
+	i := firstEndingAtOrAfter(rs, a)
+	j := firstStartingFrom(rs, i, b)
+	return splice(rs, i, trim(rs, i, j, a, b), j)
+}
+
+// MaxLen bounds the slices InsertRange and RemoveRange accept, so that
+// len(rs)+2 cannot overflow.
 const MaxLen = 1 << 40
 
 const maxInt = 1<<63 - 1

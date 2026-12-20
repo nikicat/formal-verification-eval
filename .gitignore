@@ -2,3 +2,5 @@ target/
 /lean/.lake
 node_modules/
 __pycache__/
+/model/.lake
+/perennial/.lake
