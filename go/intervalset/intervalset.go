@@ -134,7 +134,11 @@ func InsertRange(rs []Range, a, b uint32) (res []Range /*@, ghost i int, ghost j
 	//@ invariant forall m int :: { &rs[m] } 0 <= m && m < k ==> res[m] == rs[m]
 	//@ decreases i0 - k
 	for k := 0; k < i0; k++ {
-		res[k] = rs[k]
+		// Through a local: goose refuses a struct copy from one memory
+		// place to another, which its semantics copies by value but the Go
+		// compiler does not when the two partly overlap.
+		r := rs[k]
+		res[k] = r
 	}
 	res[i0] = Range{lo, hi}
 	//@ invariant acc(rs, 1/4) && acc(res) && len(res) == i0 + 1 + len(rs) - j0
@@ -144,7 +148,8 @@ func InsertRange(rs []Range, a, b uint32) (res []Range /*@, ghost i int, ghost j
 	//@ invariant forall m int :: { &rs[m] } j0 <= m && m < k ==> res[m-j0+i0+1] == rs[m]
 	//@ decreases len(rs) - k
 	for k := j0; k < len(rs); k++ {
-		res[k-j0+i0+1] = rs[k]
+		r := rs[k] // through a local, for goose: see the first copy loop
+		res[k-j0+i0+1] = r
 	}
 	//@ assert forall m int :: { &res[m] } i0 < m && m < len(res) ==> res[m] == rs[m-i0-1+j0]
 	return res /*@, i0, j0 @*/

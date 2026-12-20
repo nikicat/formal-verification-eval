@@ -1,0 +1,21 @@
+import FvEval
+
+/-! Run by `make goose`. Every theorem must list only Lean's standard axioms
+(propext, Classical.choice, Quot.sound): no `sorryAx`. -/
+
+open Perennial github_com.nikicat.formal_verification_eval.go.sorted
+
+#print axioms wp_Isqrt
+#print axioms wp_LowerBound
+#print axioms wp_InsertAt
+#print axioms wp_InsertSorted
+#print axioms wp_NewSortedSet
+#print axioms wp_SortedSet_Insert
+#print axioms wp_SortedSet_Snapshot
+
+open github_com.nikicat.formal_verification_eval.go.intervalset in
+#print axioms wp_firstEndingAtOrAfter
+open github_com.nikicat.formal_verification_eval.go.intervalset in
+#print axioms wp_Contains
+open github_com.nikicat.formal_verification_eval.go.intervalset in
+#print axioms wp_InsertRange

@@ -1,5 +1,5 @@
 ---
-status: todo
+status: doing
 tags: [go, example]
 ---
 # Go: Goose and Perennial on the code Gobra could not verify

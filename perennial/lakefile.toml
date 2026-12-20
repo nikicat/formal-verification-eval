@@ -1,0 +1,13 @@
+# Goose + Perennial (Lean 4, iris-lean) on the Go code of ../go: goose
+# translates each package into GooseLang, and the proofs are Iris Hoare
+# triples about the translation (see README, "Go: Goose and Perennial").
+name = "fveval"
+defaultTargets = ["FvEval"]
+
+[[require]]
+name = "perennial"
+git = "https://github.com/mit-pdos/perennial"
+rev = "24604b5c9a029cf90b704f82d77e6d650a203e43"
+
+[[lean_lib]]
+name = "FvEval"
