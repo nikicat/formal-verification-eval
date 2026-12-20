@@ -311,6 +311,7 @@ ts:
 	$(TS_NPX) lsc gen --backend=dafny src/intervalSet.ts
 	$(TS_NPX) lsc gen --backend=dafny demo/intervalSet.ts
 	$(TS_NPX) lsc gen --backend=dafny src/stock.ts
+	$(TS_NPX) lsc gen --backend=dafny src/arith.contract.ts
 	for f in arith bst; do ($(TS_NPX) lsc gen --backend=dafny src/$$f.ts) && \
 	  ($(TS_NPX) lsc gen --backend=dafny demo/$$f.ts) || exit 1; done
 	$(TS_NPX) lsc guard src/intervalSet.ts
@@ -326,6 +327,7 @@ ts:
 	$(TS_DAFNY) src/intervalSet.ts
 	$(TS_DAFNY) src/stock.ts
 	$(TS_DAFNY) src/arith.ts
+	$(TS_DAFNY) src/arith.contract.ts
 	$(TS_DAFNY) src/bst.ts
 	$(TS_NPX) tla src/intervalSet.tla.ts
 	$(TS_NPX) tla src/arith.tla.ts
@@ -384,8 +386,11 @@ ts-demo-check:
 	  ($(TS_NPX) tla demo/reservations.$$b.tla.ts) 2>&1 | grep -q 'Invariant conserved is violated' || \
 	  { echo "ts demo: tla-ts misses $$b" >&2; rm -f ts/demo/*_TTrace_*; exit 1; }; done; \
 	  rm -f ts/demo/*_TTrace_*; echo "ts demo: tla-ts finds every reservation bug"
-	@n=$$($(TS_DAFNY) demo/arith.ts 2>&1 | grep -c 'Error:'); \
-	  echo "ts demo: $$n Dafny errors in arith (expected 5: isqrt 2, Barrett 1, Montgomery 2)"; test "$$n" -eq 5
+	@# The declarations that fail, not the errors: a false goal fails as one
+	@# error, several or a time-out, by prover build (ts/scripts/dafny-failing.py).
+	@f=$$($(TS_DAFNY) demo/arith.ts 2>&1 | python3 scripts/dafny-failing.py demo/arith.dfy | tr '\n' ' '); \
+	  echo "ts demo: Dafny fails $$f in arith (expected isqrt, Barrett's barrettM_ensures, Montgomery's QinvCorrect)"; \
+	  test "$$f" = "QinvCorrect barrettM_ensures isqrt "
 	@n=$$($(TS_DAFNY) demo/bst.ts 2>&1 | grep -c 'Error:'); \
 	  echo "ts demo: $$n Dafny errors in bst (expected 2)"; test "$$n" -eq 2
 	@($(TS_NPX) tla demo/arith.isqrt.tla.ts) 2>&1 | grep -q 'A loop never ends' && \

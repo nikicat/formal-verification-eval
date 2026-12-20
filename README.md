@@ -299,6 +299,7 @@ specs themselves, run in CI with the proofs:
 | Verus | `verus/spec_checks.rs`: three proof functions | `assert`s on `seq![…]` values |
 | Gobra | `go/sorted/spec_checks.go`: two ghost lemmas | calls such as `r := LowerBound(a, 3)` then `assert r == 0`, proved from the contract alone |
 | Perennial | — | `perennial/FvEval/Proof/SpecChecks.lean`: triples for calls on fixed inputs, proved by `wp_apply` of the spec alone |
+| LemmaScript | — | `ts/src/arith.contract.ts`: `isqrt(131072) === 362` and `isqrt(4294967295) === 65535`, in a file that imports `isqrt`, so Dafny sees only its contract |
 
 Gobra checks a call only against the callee's contract, so its spec tests
 are ordinary Go functions, which `go test` also runs. It has no test for
@@ -642,6 +643,8 @@ ts/src/{arith,bst}.tla.ts        their tla-ts models
 ts/demo/{arith,bst}.*            the Rust demo's planted bugs in TypeScript; ports.pbt.ts runs fast-check on them
 ts/src/reservations.ts           an async reservation service over shared entities
 ts/src/stock.ts                  its pure step, proved with LemmaScript (Dafny)
+ts/src/arith.contract.ts         contract tests for isqrt, proved from its contract alone
+ts/scripts/dafny-failing.py      which Dafny declarations fail, for the demo check
 ts/src/reservations.check.ts     the fast-check scheduler property, for the code and the demos
 ts/src/reservations.test.ts      runs it against the real code (node --test)
 ts/src/reservations.tla.ts       the tla-ts model: one step per await, three handlers

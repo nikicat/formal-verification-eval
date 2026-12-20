@@ -122,23 +122,15 @@ lemma wrap_ensures(a: int)
   MulMod(a / r32(), r32());
 }
 
-function newtonStep(q: int, x: int): int
+function newtonStep(q: int, x: int): (res: int)
   requires (0 < q)
   requires (q < r32())
   requires (0 <= x)
   requires (x < r32())
+  ensures (0 <= res)
+  ensures (res < r32())
 {
   wrap((x * ((r32() + 2) - wrap((q * x)))))
-}
-
-lemma newtonStep_ensures(q: int, x: int)
-  requires (0 < q)
-  requires (q < r32())
-  requires (0 <= x)
-  requires (x < r32())
-  ensures (0 <= newtonStep(q, x))
-  ensures (newtonStep(q, x) < r32())
-{
 }
 
 function montgomeryQinv(q: int): int

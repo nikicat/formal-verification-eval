@@ -734,6 +734,13 @@ three TypeScript tools.
   inverse, took 38 lines; `{:isolate_assertions}` made it go through in
   seconds where the whole lemma timed out. About as much as Verus needed
   (~140 lines), more than Lean (~85).
+- **A pure function's `ensures` is a lemma, not a fact callers get.** lsc
+  puts it in a companion `<name>_ensures` lemma by default, so
+  `montgomeryQinv`, which chains four `newtonStep`s, had to re-derive each
+  step's bounds from its body, a nonlinear fact. Z3 did on amd64 in time,
+  and timed out on arm64 (Z3 4.12.1 built from source). `//@
+  inline-ensures` puts the bounds on the Dafny function itself, and all
+  191 goals pass in ~14 s on both.
 - **tla-ts runs TypeScript, bigints included**, so it model-checks the
   real functions. But its bounds are literal types, and TLC lists only
   32-bit integers: `u32::MAX` cannot be one ("4294967295 is outside the
@@ -1176,7 +1183,8 @@ tools, Gobra most of it).
 | Gobra | ✅ spec check | ✅ spec check | ✅ spec check | ✅ spec check |
 | Goose + Perennial, first | 🟡 the proof breaks: a `⟨…⟩` pattern assumed the spec's shape | ❌ nothing | ❌ nothing | 🟡 the proof breaks, likewise |
 | Goose + Perennial, with contract tests | ✅ (the old pattern still breaks first) | ✅ contract test | ✅ contract test | ✅ (likewise) |
-| LemmaScript (Dafny) | ❌ nothing | ❌ nothing: `lsc regen` merges the new `requires` into the hand-written proof, which still verifies | ❌ nothing | not run |
+| LemmaScript (Dafny), first | ❌ nothing | ❌ nothing: `lsc regen` merges the new `requires` into the hand-written proof, which still verifies | ❌ nothing | not run |
+| LemmaScript, with contract tests | ✅ contract test | ✅ contract test | ✅ contract test, and the Dafny proof | ✅ (`valid`, the interval set's invariant: TypeScript has no `lower_bound`) regeneration, and the Dafny and Lean proofs of `contains` |
 | proptest, fast-check, tla-ts, first | ❌ nothing | n/a | n/a | not run |
 | proptest, fast-check, tla-ts, with wrong implementations | ✅ the wrong-implementation check: "always 0" passes the weakened property | n/a | n/a | not run |
 
@@ -1195,11 +1203,18 @@ tools, Gobra most of it).
   rerun caught all eight weakenings. Perennial's
   (`perennial/FvEval/Proof/SpecChecks.lean`) call the function by
   `wp_apply` of its spec alone, never unfolding the code, and caught its
-  four.
+  four. LemmaScript's (`ts/src/arith.contract.ts`) are a second file that
+  imports `isqrt`: lsc gives Dafny an imported function as an axiom that
+  carries its contract and no body, so the two calls are proved from the
+  contract alone. They caught `isqrt`'s three.
 - **A shared definition is protected by its checks.** `lower_bound`'s spec
   is a named definition (`is_lower_bound`) that the contract and the spec
   checks both use, so loosening it breaks the checks, in Verus as in
   Gobra. The weakness is a spec written inline, in the contract alone.
+  The interval set's `valid` is protected by its proofs instead: with
+  "each range ends before the next starts" dropped, `contains`' binary
+  search no longer meets its contract, so the Dafny and Lean proofs fail
+  for a real reason, not a tactic's.
 - **A proof that breaks is not a check.** Before the contract tests, Lean
   noticed two of the edits only because a tactic (`rcases`, `simp`)
   expected the old shape; a one-line change to the proof makes it pass

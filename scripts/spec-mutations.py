@@ -25,6 +25,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 ISQRT = "isqrt"
 LB = "lower_bound"
+VALID = "valid"  # the interval set's invariant: TypeScript has no lower_bound
 
 # The edits. Each is (function, kind, file, old text, new text); the old
 # text must occur exactly once.
@@ -88,6 +89,8 @@ MUTATIONS = {
          "  //@ type n nat\n  //@ ensures", "  //@ type n nat\n  //@ requires n < 65536\n  //@ ensures"),
         (ISQRT, "unsatisfiable precondition", "ts/src/arith.ts",
          "  //@ type n nat\n  //@ ensures", "  //@ type n nat\n  //@ requires n < 0\n  //@ ensures"),
+        (VALID, "loosen a shared definition", "ts/src/intervalSet.ts",
+         "  if (i + 1 < s.length && !(s[i].hi < s[i + 1].lo)) return false;\n", ""),
     ],
     "proptest": [
         (ISQRT, "drop a conjunct", "pbt/properties.rs",
@@ -106,7 +109,8 @@ MUTATIONS = {
     ],
 }
 
-TS_PATH = f'PATH="{pathlib.Path.home()}/.local/share/dafny/4.11.0/dafny:$PATH"'
+# The Makefile's DAFNY_DIR: the dev container sets it, `make ts-setup` uses the default.
+TS_PATH = f'PATH="{os.environ.get("DAFNY_DIR", pathlib.Path.home() / ".local/share/dafny/4.11.0/dafny")}:$PATH"'
 
 # Each tool's automatic checks, as CI runs them: (name, shell command).
 CHECKS = {
@@ -117,10 +121,15 @@ CHECKS = {
     "lemmascript": [
         # regen refuses to merge when a generated line changed, so a spec
         # edit stops here until someone merges it by hand.
-        ("regeneration", f"cd ts && {TS_PATH} npx --no-install lsc gen --backend=dafny src/arith.ts >/dev/null"
-                         f" && ! {TS_PATH} npx --no-install lsc regen --backend=dafny src/arith.ts 2>&1 | grep -q '^FAILED'"
-                         f" && test ! -e src/arith.dfy.merged"),
-        ("proof", f"cd ts && {TS_PATH} npx --no-install lsc check --backend=dafny src/arith.ts"),
+        ("regeneration", "cd ts && " + " && ".join(
+            f"{TS_PATH} npx --no-install lsc gen --backend=dafny src/{f}.ts >/dev/null"
+            f" && ! {TS_PATH} npx --no-install lsc regen --backend=dafny --time-limit=120 src/{f}.ts 2>&1 | grep -q '^FAILED'"
+            f" && test ! -e src/{f}.dfy.merged" for f in ("arith", "intervalSet"))),
+        ("Dafny proof", f"cd ts && {TS_PATH} npx --no-install lsc check --backend=dafny --time-limit=120 src/arith.ts"
+                        f" && {TS_PATH} npx --no-install lsc check --backend=dafny --time-limit=120 src/intervalSet.ts"),
+        ("Lean proof", "cd ts && npx --no-install lsc gen --backend=lean src/intervalSet.ts >/dev/null && lake build"),
+        ("contract tests", f"cd ts && {TS_PATH} npx --no-install lsc gen --backend=dafny src/arith.contract.ts >/dev/null"
+                           f" && {TS_PATH} npx --no-install lsc check --backend=dafny --time-limit=120 src/arith.contract.ts"),
         ("tests", "cd ts && node --test src/arith.test.ts"),
         ("demo check", "make ts-demo-check"),
     ],
@@ -142,7 +151,9 @@ CHECKS = {
 }
 
 # Files a check may regenerate, restored with the mutated file.
-GENERATED = {"lemmascript": ["ts/src/arith.dfy", "ts/src/arith.dfy.gen"]}
+GENERATED = {"lemmascript": ["ts/src/arith.dfy", "ts/src/arith.dfy.gen", "ts/src/arith.contract.dfy",
+                             "ts/src/arith.contract.dfy.gen", "ts/src/intervalSet.dfy", "ts/src/intervalSet.dfy.gen",
+                             "ts/src/intervalSet.def.lean", "ts/src/intervalSet.types.lean", "ts/src/intervalSet.spec.lean"]}
 # Leftovers a check may create, removed after each run.
 LEFTOVERS = {"lemmascript": ["ts/src/arith.dfy.merged", "ts/src/arith.dfy.base"],
              "tla-ts": ["ts/src/*_TTrace_*"]}
