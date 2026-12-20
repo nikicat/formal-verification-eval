@@ -44,4 +44,7 @@ def mem (s : Array Range) (x : Int) : Bool :=
 def within (lo : Int) (hi : Int) (x : Int) : Bool :=
   lo ≤ x ∧ x < hi
 
+def safeInt (x : Int) : Bool :=
+  x = x ∧ -9007199254740991 ≤ x ∧ x ≤ 9007199254740991
+
 end Pure

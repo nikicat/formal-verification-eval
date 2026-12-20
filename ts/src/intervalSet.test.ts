@@ -41,3 +41,17 @@ test("matches a bitmap on random inserts", () => {
     }
   }
 });
+
+// The number gap (task Tkayqc). The proofs take every `number` to be an
+// integer. At run time, NaN slips past `a >= b` and wipes the set out;
+// 2**53 + 1 rounds to 2**53, so the range is silently empty. The guard
+// (`lsc guard`) checks `safeInt(a) && safeInt(b)` and rejects them.
+test("NaN breaks the unguarded set; the guard rejects it", async () => {
+  const guarded = await import("./intervalSet.guarded.ts");
+  const s = insertRange([], 0, 3);
+  assert.ok(!valid(insertRange(s, NaN, 5)));
+  for (const [a, b] of [[NaN, 5], [0.5, 1.5], [2 ** 53, 2 ** 53 + 1]]) {
+    assert.throws(() => guarded.insertRange(s, a, b), /safeInt\(a\) && safeInt\(b\)/);
+  }
+  assert.deepEqual(guarded.insertRange(s, 5, 7), [{ lo: 0, hi: 3 }, { lo: 5, hi: 7 }]);
+});

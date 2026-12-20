@@ -4,7 +4,13 @@
 //!    looser would break these lemmas.
 //! 2. Spec tests: on concrete inputs, the expected answer meets the spec and
 //!    wrong answers (including those of the bugs in demo/ and PR #1) do not.
-use super::{is_lower_bound, sorted};
+//! 3. Contract tests: the tests above restate the spec's formula, so they
+//!    pass whatever happens to the contract itself. These call the
+//!    functions on concrete inputs and prove the exact answer from their
+//!    contracts alone. A weakened contract no longer forces the answer, and
+//!    a new precondition no longer holds for the input: either way
+//!    verification fails (`scripts/spec-mutations.py` measures this).
+use super::{is_lower_bound, isqrt, lower_bound, sorted};
 use vstd::prelude::*;
 
 verus! {
@@ -111,6 +117,35 @@ proof fn insert_sorted_spec_test(w: Seq<u32>)
     assert(is_lower_bound(v, 4, 2));
     assert(v.insert(2, 4) =~= seq![1u32, 3, 4, 5]);
     insert_sorted_post_unique(v, 4, w, v.insert(2, 4));
+}
+
+// ---- Contract tests ----
+
+/// `isqrt`'s contract forces `isqrt(131072) == 362`, and `isqrt(u32::MAX)
+/// == 65535`, so a precondition that excludes large inputs breaks it too.
+fn isqrt_contract_tests() {
+    let r = isqrt(131072);
+    proof {
+        isqrt_spec_unique(131072, r as int, 362);
+    }
+    assert(r == 362);
+    let r = isqrt(u32::MAX);
+    proof {
+        isqrt_spec_unique(u32::MAX as int, r as int, 65535);
+    }
+    assert(r == 65535);
+}
+
+/// `lower_bound`'s contract forces the first copy among duplicates.
+fn lower_bound_contract_test() {
+    let a: [u32; 3] = [3, 3, 3];
+    let s = a.as_slice();
+    assert(s@ =~= seq![3u32, 3, 3]);
+    let r = lower_bound(s, 3);
+    proof {
+        is_lower_bound_unique(s@, 3, r as int, 0);
+    }
+    assert(r == 0);
 }
 
 } // verus!

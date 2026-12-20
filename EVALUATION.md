@@ -224,6 +224,48 @@ inverse, divisibility by a power of two, and wrapping multiplication.
   Barrett did not show this, because its proof is about inequalities, not
   congruences.
 
+### The same two reducers in Go, with Gobra
+
+`go/arith` ports Barrett and Montgomery to Go (task Tgyg0j), with the
+specs of `verus/`, and Gobra proves them with `--overflow`, so every
+machine-integer operation is checked too. `go/demo/arith.go` has the two
+planted bugs.
+
+| | Barrett | Montgomery |
+|---|---|---|
+| Result | proved | proved |
+| Proof and specs (no comments or blanks; the Go is ~20 and ~35) | ~135 lines | ~170 lines |
+| Iterations | many runs: two whole-package runs stopped after 10 and 14 minutes, then one function at a time | ~4 runs |
+| Check time | 20 s for the package (both files); ~10–30 s for one function | |
+| Planted bug | found: `NewBarrett`'s postcondition (the invariant `m·q ≤ 2³²`) fails, in 9 s | found only with a time limit: Z3 never refutes the goal, and Gobra runs forever |
+
+- **The proof follows Verus's, with less help from the tool.** Every congruence is a written-out multiplier (`q·x = 1 + a·M`),
+  as in the Dafny proof of the TypeScript port, and every nonlinear step is
+  its own lemma: there is no `nonlinear_arith`, no `bit_vector`, no
+  modular-arithmetic library. The arithmetic lemmas (`LemmaDivMod`,
+  `LemmaUnique`, `LemmaMulLe`) are written from scratch.
+- **The cost is in failure, not success.** Carbon, the backend `make gobra`
+  uses, sets no time limit, so a goal Z3 cannot settle spins for as long as
+  one lets it. Run on the whole package, a hard or false goal looks the
+  same as a slow one. Splitting each lemma into one or two nonlinear steps
+  made each pass in seconds; finding which one spun meant verifying one
+  function at a time (`-i file@line`).
+- **A false goal looks like a hard one.** The one wrong constant in the
+  Montgomery proof (a multiplier of 8 where 1 was right, so a precondition
+  was false) showed up as a timeout, not as an error. The three-step Montgomery of the demo does too: the
+  proof that `q·qinv ≡ -1 (mod 2³²)` is false, and Z3 searches for ever.
+  `make gobra-demo-check` gives Boogie a 60 s limit per goal
+  (`scripts/boogie-time-limit.sh`); Gobra then reports "timed out", as an
+  internal error with no source position. Verus has a resource limit and
+  reports a failed assertion at its line.
+- **Gobra v26.09's gaps, each worked around where it applies:** it cannot
+  parse digit separators (`0x1_0000_0000`); it does not relate `>>` to
+  division, so shifts are written as divisions; and it knows neither bound
+  of an unsigned value (gobra#192), so contracts state `0 <= x && x <=
+  4294967295`. Wrapping `uint32` multiplication is written as a `uint64`
+  product reduced mod 2³²: Gobra's `--overflow` rejects the wrapping
+  operation itself.
+
 ## Ownership: a binary search tree
 
 `src/bst.rs` is a binary search tree of `u32` keys in
@@ -469,7 +511,8 @@ contracts name and the tests run. Three tools check this one file:
   so, and the proof inherits three gaps:
   - `number` is a mathematical integer. Nothing in the proof covers
     `insertRange(s, 0.5, 1.5)`, values past 2⁵³, or `NaN`, and
-    TypeScript's type does not rule them out.
+    TypeScript's type does not rule them out. `NaN` does break it; see
+    "The number gap" below, and `lsc guard` for the fix.
   - An array read out of range gives a default value in Lean (`s[k]!`),
     where JavaScript gives `undefined`. Velvet does not ask for a proof
     that reads are in range. Here one read was unguarded (the binary
@@ -521,6 +564,87 @@ contracts name and the tests run. Three tools check this one file:
   `npx lsc` in a folder without it installed silently downloaded and ran
   an unrelated npm package that happens to be called `lsc`. The Makefile
   calls `npx --no-install`.
+
+### The Rust examples in TypeScript
+
+`ts/src/arith.ts` and `ts/src/bst.ts` are `isqrt`, Barrett, Montgomery
+and the BST in TypeScript (task Tkayqc), with the same specs, and
+`ts/demo/` plants the Rust bugs in copies of them. Each runs under the
+three TypeScript tools.
+
+- **Machine arithmetic is written in `bigint`.** It is exact, as Rust's
+  `u64` is, and LemmaScript reads it as integers, so the proof is about
+  what runs. Rust's wrapping `u32` becomes `% 2^32`. The usual TypeScript
+  for it, `Math.imul` and `>>>`, LemmaScript does not translate
+  ("Unsupported Dafny method call: .imul()"; `>>>` gives Dafny that does
+  not parse).
+- **The BST is immutable**: `insert` returns a new tree that shares the
+  untouched subtrees. A tagged union becomes a Dafny datatype, and the
+  recursion is proved by induction. A mutable tree of objects, the usual
+  TypeScript, has no model in LemmaScript. So the "ownership, aliasing"
+  row becomes, in TypeScript, "use values", and the bug left is the
+  planted one.
+- **`isqrt`'s overflow does not exist in TypeScript**: `mid * mid` is
+  exact below 2^53. The demo plants a hang instead (the midpoint rounded
+  down, so `lo = mid` may not move), the bug that the Go port showed by
+  wrapping.
+
+| Planted bug | Dafny (LemmaScript) | tla-ts | fast-check |
+|---|---|---|---|
+| `isqrt`: midpoint rounded down (a hang) | `decreases expression might not decrease` | "A loop never ends: its iterations repeat a state", at `n = 1` | 20 of 20 runs, ~1 case, through a `node:vm` time limit per call |
+| Barrett: `m` rounded up | postcondition of `barrettM` | **missed**: the first failing input is `x = 2 173 836` for `q = 3329`; with small moduli the error needs `x` past 2^31, and TLC lists only 32-bit integers | 20 of 20 runs, ~3 cases |
+| Montgomery: three Newton steps | `QinvCorrect` fails (a time-out) | found at once: wrong for every `q ≡ 3, 5 (mod 8)`, so `q = 3` is in any small bound | 20 of 20 with uniform moduli, ~2 cases; **0 of 20** with the NTT's moduli (all `≡ 1 mod 8`), as in Rust |
+| BST: a duplicate goes right | two postconditions of `insert` | 3-state trace: `insert(0)` twice | 20 of 20 with keys 0..7; 13 of 20 even over all of `u32`, since fast-check's generators favour small values and repeats |
+| Fixed code | 193 + 14 verified, ~10 s + ~5 s | no violation, ~2 s each | every property passes |
+| Hand-written for it | ~210 lines (Barrett ~60, Montgomery ~130, `isqrt` 9) + 74 (BST) | ~40 lines of models | ~80 lines of properties and tests |
+
+- **Dafny with no Mathlib does the modular arithmetic by hand.** The
+  Lean proof of Montgomery leaned on `ZMod`; in Dafny each congruence is a
+  multiplier written out (`q·x = 1 + a·M`), and each product step an
+  assertion, because Z3's nonlinear arithmetic gives up on more than one
+  at a time. Newton's step, which doubles the correct bits of the
+  inverse, took 38 lines; `{:isolate_assertions}` made it go through in
+  seconds where the whole lemma timed out. About as much as Verus needed
+  (~140 lines), more than Lean (~85).
+- **tla-ts runs TypeScript, bigints included**, so it model-checks the
+  real functions. But its bounds are literal types, and TLC lists only
+  32-bit integers: `u32::MAX` cannot be one ("4294967295 is outside the
+  32-bit integers that TLC lists"; the action is silently not called,
+  with a note). It found the hang without a timeout, by noticing that the
+  loop repeats a state, which neither fast-check nor Dafny does.
+
+#### The number gap
+
+LemmaScript proves the code for a `number` that is an integer; at run time
+a `number` is a double. Two cases here show what that leaves out.
+
+- **The same reductions in `number`, as TypeScript usually writes them.**
+  `barrettReduceNumber` and `montgomeryReduceNumber` compute in `number`,
+  and their products pass 2^53 and are rounded. Dafny proves both: to it
+  they are the bigint versions (`montgomeryReduceNumber`'s proof is one
+  line, an equality with `montgomeryReduce`). At run time:
+  - Montgomery is **wrong for about half of all inputs**, at every
+    modulus tried, `q = 3` included, and fast-check finds it at once;
+  - Barrett is **right anyway**: its estimate may be off by one `q`, and
+    when the rounding crosses a multiple of 2^32 the true remainder was
+    already in `[q, 2q)`, so the correction step absorbs it. No failure
+    in all 2^32 inputs for four moduli, nor in 2·10^8 random pairs. That
+    is an argument Dafny never sees, made by hand.
+- **The interval set with inputs the model has no word for.**
+  `insertRange(s, NaN, 5)` slips past `a >= b`, deletes the ranges it
+  "merges" and returns an invalid set, which Lean and Dafny both prove
+  cannot happen. `[2**53, 2**53 + 1)` is silently empty, since
+  `2**53 + 1` rounds to `2**53`. `[0.5, 1.5)` is stored and behaves as a
+  set of reals.
+- **`lsc guard` closes the gap only for what a contract states.** It
+  generates `intervalSet.guarded.ts`, which checks each `requires` at run
+  time. At first that was only `valid(s)`: the integer assumption is the
+  model's, not a clause, so nothing checked it. A `safeInt(x)` predicate
+  (`Math.floor(x) === x` and within ±(2^53 − 1)), added as a
+  precondition of `insertRange`, is `true` to LemmaScript, so the proofs
+  are unchanged, and the guard then rejects all three inputs. The guard
+  imports `./intervalSet.js`; with Node running TypeScript directly, the
+  Makefile rewrites it to `.ts`.
 
 ## Async TypeScript: shared entities
 
@@ -628,6 +752,97 @@ Three tools were tried on it:
 - **Out of scope here:** cancellation by `AbortSignal`, and timeouts. The
   in-memory store makes each call atomic, as a single-row database
   operation is; races between transactions are next.
+
+### The same service in Rust, under loom
+
+`reservations/` is the same service in Rust (task Tmmmp3): the store is
+behind a lock, each of its methods takes the lock once, and the handlers
+are threads. A store call is then as atomic as one `await` of the
+TypeScript version, and between two calls of one handler any other can
+run: a race behind correct locks. The three planted bugs are copies of
+`reserve` in `planted`. `tests/loom.rs` runs every pair of handlers
+(`reserve` of `r1` or `r2`, quantity 1 or 2, approved or declined, or a
+`cancel`), on one item with a stock of 1, as the tla-ts model does, and
+loom runs each pair once per interleaving of their lock acquisitions.
+
+| | loom, every pair of handlers | Stress test: the failing pair on real threads |
+|---|---|---|
+| Fixed code | 100 pairs, 10 476 interleavings, all conserve the stock, 0.4 s | 0 of 100 000 runs broken |
+| `lostUpdate` | found: two `reserve("r1")` | broken in 2 of 100 000 runs |
+| `reservationFirst` | found: a declined `reserve("r1")` and a `cancel("r1")` | broken in 9 of 100 000 runs |
+| `noCompensation` | found: an approved and a declined `reserve("r1")` | broken in 344 of 100 000 runs |
+| Written for it | a ~130-line scenario generator and check | ~70 lines |
+
+Three handlers at once are 1 000 scenarios, and loom's search grows
+fast: without a bound, the first scenario alone ran for over 4 minutes.
+With loom's preemption bound (`LOOM_MAX_PREEMPTIONS`), every scenario
+conserves the stock: 481 440 interleavings in 23 s with at most two
+preemptions, 2 954 216 in 97 s with three. A bounded run is a
+guarantee only within its bound.
+
+- **loom is the only tool here that is exhaustive on the code that runs.**
+  fast-check's scheduler runs the real code but samples the orders;
+  tla-ts tries every order, but of a model. loom tries every order of the
+  Rust itself, within the scenario it is given, in well under a second.
+- **The scenario is the bound, and it is hand-written.** loom checks the
+  pairs the test enumerates; three handlers need a preemption bound, and
+  a bug that needs four handlers is out of reach. Where tla-ts takes its
+  bounds from the model's types, loom takes them from a loop in the test.
+- **Real threads almost never show these bugs.** The failing schedule
+  needs one thread to stop between two lock acquisitions, and the first
+  thread usually finishes before the second starts: 2 runs in 100 000 for
+  the lost update.
+- **What it does not cover** is the async runtime itself. Each handler is
+  a thread, not a future, so a bug in how a Tokio task is polled or
+  cancelled is out of its scope; loom models threads, atomics and locks.
+
+### The same service, proved in Verus
+
+`verus/reservations.rs` transcribes `reservations/` into Verus (task
+T0xa05), as `verus/spsc.rs` does the ring buffer, and proves that once both
+handlers have returned, the stock plus what the reservations hold is what
+it started with, whatever the interleaving.
+
+- **A lock invariant is not enough; ghost tokens are.** Between two store
+  calls of one handler, stock can be in flight: taken by a `reserve` but
+  not yet reserved, or taken back by a `cancel` but not yet returned. The
+  invariant counts it: `stock + reserved + in flight == START`. Each
+  handler holds a `vstd` `GhostVar` with its own amount in flight, the
+  lock holds the matching authority, and only the token's holder can
+  change the amount. So a handler knows, from one call to the next, what
+  it has in flight, and `reserve` and `cancel` must end with nothing in
+  flight.
+- **Each planted bug fails the proof in its own function** (`verus/
+  demo_reservations.rs`: "12 verified, 3 errors"): the lost update fails
+  `adjust`'s postcondition (the compare-and-set may not have written, so
+  the stock was never taken); the reservation written first fails
+  `add_reservation`'s precondition (nothing is in flight yet to reserve);
+  the missing compensation fails `reserve`'s postcondition (stock is left
+  in flight).
+- **The cost**: 254 lines against ~120 of Rust, about half of them ghost
+  state, the invariant and contracts; it verifies in ~1 s. The design took
+  longer than the writing: the first version, with an array of tokens and
+  a ghost index, did not type-check, since executable code cannot pick a
+  slot by a ghost value.
+- **What the transcription changes**, to keep the proof small:
+  - two handlers, each with its token, and two reservation ids, a slot
+    each. With n handlers, the invariant needs a sum over a map of tokens;
+    loom has the same bound, as a loop in its test.
+  - `put_item_if` compares the whole item, not just its version. Every
+    write bumps the version, so the two agree, but proving that would need
+    a ghost history of versions.
+  - the payment's answer is an input of `reserve`, so every outcome is
+    covered without a trusted stub.
+- **Not proved: termination.** `adjust` retries its compare-and-set until
+  it wins, as the Rust does, and under contention another handler can win
+  every time. Its loop opts out of Verus's termination check, and
+  `check-trusted` allows that one attribute in this file; what is proved
+  holds whenever the handlers return. A retry bound would not help: a
+  `cancel` that gives up putting stock back leaves it in flight.
+- **Against loom**: loom checks the Rust itself, every interleaving of
+  every pair of handler kinds, in 0.4 s, with ~130 lines of test and no
+  proof; Verus covers every interleaving and every input of two handlers,
+  on a transcription that must be kept in step by hand.
 
 ### Across processes: the database's isolation level
 
@@ -812,6 +1027,77 @@ The numbers in brackets are the median cases to the first failure.
   collecting its report from the worker process) took more: ~300 lines.
   Checking the fixed code in `go test` adds only a 24-line test file.
 
+## Spec drift, measured
+
+A spec drifts when an edit leaves it weaker than what was meant, and
+every check still passes. `scripts/spec-mutations.py` makes such edits
+one at a time, the way they happen: a conjunct dropped, a precondition
+added, a precondition nothing can meet, a shared definition loosened. It
+then runs that tool's checks as CI does (the proof, the spec checks, the
+demo check, or the tests) and records which ones notice. The full table
+is in `target/spec-mutations.md` after a run (about an hour for all
+tools, Gobra most of it).
+
+| Tool | Drop a conjunct (`isqrt`) | Add a precondition | Unsatisfiable precondition | Loosen `lower_bound`'s spec |
+|---|---|---|---|---|
+| Aeneas + Lean, first | 🟡 the proof breaks: a tactic assumed the spec's shape | ❌ nothing | ❌ nothing | 🟡 the proof breaks: an `rcases` pattern assumed the shape |
+| Aeneas + Lean, with contract tests | ✅ (the old tactic still breaks first) | ✅ contract test | ✅ contract test | ✅ (likewise) |
+| Verus, first | ❌ nothing | ❌ nothing | ❌ nothing | ✅ spec checks: the uniqueness lemma and the "PR #1's answer is rejected" check |
+| Verus, with contract tests | ✅ contract test | ✅ contract test | ✅ contract test | ✅ |
+| Gobra | ✅ spec check | ✅ spec check | ✅ spec check | ✅ spec check |
+| LemmaScript (Dafny) | ❌ nothing | ❌ nothing: `lsc regen` merges the new `requires` into the hand-written proof, which still verifies | ❌ nothing | not run |
+| proptest, fast-check, tla-ts, first | ❌ nothing | n/a | n/a | not run |
+| proptest, fast-check, tla-ts, with wrong implementations | ✅ the wrong-implementation check: "always 0" passes the weakened property | n/a | n/a | not run |
+
+- **What catches drift is a spec check that goes through the contract.**
+  Gobra's `specTestIsqrt` calls `Isqrt(131072)` and proves `r == 362` from
+  the contract alone, with the uniqueness lemma. Drop a conjunct and the
+  answer is no longer forced; add a precondition and the call no longer
+  meets it. Every weakening broke it.
+- **A spec check that restates the spec catches nothing.** The Lean and
+  Verus uniqueness theorems for `isqrt` are about the formula
+  `r² ≤ n < (r+1)²`, written out again, not about `isqrt`'s contract. They
+  keep passing whatever happens to the contract. Lean and Verus now have
+  contract tests too (`isqrt_contract_131072`, `isqrt_contract_max` and
+  `lower_bound_contract_first_copy` in `SpecChecks.lean`; their
+  counterparts in `verus/spec_checks.rs`), about 75 lines with comments, and the
+  rerun caught all eight weakenings.
+- **A shared definition is protected by its checks.** `lower_bound`'s spec
+  is a named definition (`is_lower_bound`) that the contract and the spec
+  checks both use, so loosening it breaks the checks, in Verus as in
+  Gobra. The weakness is a spec written inline, in the contract alone.
+- **A proof that breaks is not a check.** Before the contract tests, Lean
+  noticed two of the edits only because a tactic (`rcases`, `simp`)
+  expected the old shape; a one-line change to the proof makes it pass
+  again. A weaker spec is easier to prove, so a robust proof would have
+  noticed nothing. With the contract tests, the tactic still breaks first
+  for these two, so the build never reaches the new checks; they would
+  fail regardless, since `r·r ≤ n` alone allows `r = 0`.
+- **A precondition is the easiest drift to miss.** Adding one, even one
+  nothing can meet (`n < 0`), makes the proof easier and leaves the spec
+  checks of the formula untouched. Only a check that calls the function
+  has to meet it. A precondition that still admits the test's input
+  (`n < 200000` for `131072`) would get past one call, which is why
+  `isqrt` is also checked at `u32::MAX`.
+- **Properties drift the same way, and for a plainer reason.** A property
+  is the spec, and it only ever runs against the code, which is still
+  right; nothing else states the spec, so a weaker property passes. The
+  demos still found their planted `isqrt` bugs, because those overflow or
+  hang rather than return a wrong number. The countermeasure is wrong code
+  on purpose: the `isqrt` property (`tests/pbt.rs`, `arith.test.ts`) and
+  invariant (`src/arith.wrong.tla.ts`, sharing `src/arith.invariants.ts`
+  with the model of the code) now run against three wrong
+  implementations, "always 0", "one too few" and "one too many", each of
+  which must be rejected. With a conjunct dropped, "always 0" gets through,
+  and the rerun caught the edit in all three tools. Mutation testing
+  (cargo-mutants, Stryker) would generate such wrong code automatically.
+
+So the countermeasure is cheap: for each function, a spec check that
+*calls* it with a fixed input and proves the exact answer from the
+contract alone, as `go/sorted/spec_checks.go` does and as Lean and Verus
+now do; for a property, a few wrong implementations it must reject.
+LemmaScript has no such check here.
+
 ## Findings
 
 **1. The approach works.**
@@ -869,12 +1155,14 @@ needed a workaround for almost every function, and could not verify
   before the call.
 
 **5. A green proof is only as good as its spec.** CI checks the specs
-three ways:
+four ways:
 - `make check-trusted` rejects any escape hatch (`trusted`, `assume`,
   `external_body`, `sorry`, …) in the verified code;
 - uniqueness theorems show each spec allows exactly one answer;
 - spec tests show that the right answers meet the spec and the answers of
-  the known bugs do not.
+  the known bugs do not;
+- contract tests, and wrong implementations for the properties, make a
+  later edit that weakens a spec fail (see "Spec drift, measured").
 
 **6. Drift between proofs and code** is not a problem when the proofs sit
 on the shipped code (Verus, Gobra), or when CI regenerates the model and
@@ -882,8 +1170,11 @@ diffs it against the checked-in copy (Aeneas, `make check-fresh`). It is
 a problem for this repo's Verus copy of the three functions of
 `src/lib.rs` (`verus/lib.rs`): nothing checks that the two stay identical.
 `IntervalSet` shows the fix: annotate the shipped file, which `cargo` and
-Aeneas still build. What no tool catches is spec drift, a spec that no
-longer says what was meant; that takes review.
+Aeneas still build. Spec drift, a spec that no longer says what was
+meant, is caught only by a spec check that calls the function and proves
+its exact answer from the contract (see "Spec drift, measured": Gobra's
+checks caught every weakening; Lean's and Verus's caught none of
+`isqrt`'s until they got such checks, and then all).
 
 ## Recommendations
 
@@ -913,7 +1204,9 @@ longer says what was meant; that takes review.
   time for the tool. It did not cope with a slice of structs with
   invariants.
   With an existing Rocq setup, Goose/Perennial is the alternative.
-- **Any tool:** keep the escape-hatch check and the spec checks in CI.
+- **Any tool:** keep the escape-hatch check and the spec checks in CI,
+  including a check that goes through each spec (a contract test, or wrong
+  implementations a property must reject).
 
 ## Caveats
 

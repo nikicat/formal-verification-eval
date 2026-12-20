@@ -16,6 +16,12 @@ weaken them.
 2. **Spec tests.** On concrete inputs, the expected answer meets the spec,
    and wrong answers do not, including the ones the bugs in `demo/` and
    PR #1 returned.
+3. **Contract tests.** The tests above restate the spec's formula, so they
+   pass whatever happens to the contract itself. These apply the contract
+   (`isqrt.spec`, `lower_bound.spec`) to concrete inputs and prove the
+   exact answer from it alone. A weakened contract no longer forces the
+   answer, and a new precondition no longer holds for the input: either
+   way the build fails (`scripts/spec-mutations.py` measures this).
 -/
 
 /-! ## Uniqueness -/
@@ -104,5 +110,37 @@ example (w : List U32)
     · intro i h1 h2; simp at h2; interval_cases i; simp
   rw [insert_sorted_post_unique h ⟨2, hk, rfl⟩]
   rfl
+
+/-! ## Contract tests -/
+
+/-- `isqrt.spec` forces `isqrt 131072 = 362`. -/
+theorem isqrt_contract_131072 : isqrt 131072#u32 ⦃ r => r.val = 362 ⦄ :=
+  WP.spec_mono (isqrt.spec 131072#u32) fun r ⟨h1, h2⟩ =>
+    isqrt_spec_unique 131072 r.val 362 (by simpa using h1) (by simpa using h2) (by decide) (by decide)
+
+/-- `isqrt.spec` forces `isqrt u32::MAX = 65535`, so a precondition that
+excludes large inputs breaks this too. -/
+theorem isqrt_contract_max : isqrt 4294967295#u32 ⦃ r => r.val = 65535 ⦄ :=
+  WP.spec_mono (isqrt.spec 4294967295#u32) fun r ⟨h1, h2⟩ =>
+    isqrt_spec_unique 4294967295 r.val 65535 (by simpa using h1) (by simpa using h2) (by decide) (by decide)
+
+/-- `[3, 3, 3]` as a slice. -/
+def threes : Slice U32 := Slice.from [3#u32, 3#u32, 3#u32] (by scalar_tac)
+
+theorem threes_val : threes.val = [3#u32, 3#u32, 3#u32] := Slice.from_val _ _
+
+/-- `lower_bound.spec` forces the first copy among duplicates: index 0 in
+`[3, 3, 3]`. -/
+theorem lower_bound_contract_first_copy : lower_bound threes 3#u32 ⦃ r => r.val = 0 ⦄ := by
+  have hs : Sorted threes.val := by
+    rw [threes_val]
+    intro i j hij hj
+    simp at hj
+    interval_cases j <;> interval_cases i <;> simp
+  have h0 : IsLowerBound [3#u32, 3#u32, 3#u32] 3#u32 0 := by
+    refine ⟨by simp, ?_, ?_⟩
+    · intro i h; omega
+    · intro i _ h; simp at h; interval_cases i <;> simp
+  exact WP.spec_mono (lower_bound.spec _ 3#u32 hs) fun r h => (threes_val ▸ h).unique h0
 
 end playground

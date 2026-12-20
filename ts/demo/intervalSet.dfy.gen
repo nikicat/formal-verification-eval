@@ -49,6 +49,11 @@ function within(lo: int, hi: int, x: int): bool
   ((lo <= x) && (x < hi))
 }
 
+function safeInt(x: int): bool
+{
+  (((x == x) && (-9007199254740991 <= x)) && (x <= 9007199254740991))
+}
+
 method firstEndingAtOrAfter(s: seq<Range>, x: int) returns (res: Index)
   requires valid(s)
   ensures (0 <= res)
@@ -88,6 +93,8 @@ method contains(s: seq<Range>, x: int) returns (res: bool)
 
 method insertRange(s: seq<Range>, a: int, b: int) returns (res: seq<Range>)
   requires valid(s)
+  requires safeInt(a)
+  requires safeInt(b)
   ensures valid(res)
   ensures forall x: int :: (mem(res, x) <==> (mem(s, x) || ((a <= x) && (x < b))))
 {

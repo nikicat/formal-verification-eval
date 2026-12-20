@@ -12,7 +12,7 @@
 #   make verus-demo   verus/demo.rs, the buggy code: expected to fail
 #
 # Gobra (Go), on go/ (see README, "Go: Gobra"):
-#   make gobra        Go tests (with -race), then verify go/sorted
+#   make gobra        Go tests (with -race), then verify go/sorted and go/arith
 #   make gobra-demo   go/demo, the buggy code and a racy insert: expected to fail
 #
 # Property-based testing (see README, "Property-based testing"):
@@ -23,6 +23,8 @@
 # A lock-free ring buffer, spsc/ (see README, "Concurrency without a lock"):
 #   make loom        every interleaving of spsc/, under loom's memory model
 #   make spsc-demo   the planted bugs, against loom, a stress test and Verus
+#   make reservations-loom    the reservation service of ts/ in Rust, under loom
+#   make reservations-stress  its planted bugs, against a stress test on real threads
 #   (make test runs its tests; make verus proves its transcription, verus/spsc.rs)
 #
 # TypeScript, ts/ (see README, "TypeScript"):
@@ -40,18 +42,26 @@
 #   make loom-demo-check   loom still reports both planted bugs of spsc/
 #   make ts-demo-check     every tool still finds each bug planted in ts/demo
 #   make check-trusted     no verifier escape hatches (trusted, assume, sorry…) in verified code
+#   make spec-mutations    weaken each spec in turn, see which checks notice (~1 h; not in CI)
+#   make report-page       the one-page summary of REPORT.md, in target/report-page/
 
 export PATH := $(HOME)/.elan/bin:$(PATH)
 LAKE := cd lean && lake
 
 .PHONY: all test extract verify demo check-fresh demo-check verus verus-demo verus-demo-check ts-db ts-db-stop ts-db-check \
-  gobra gobra-demo gobra-demo-check check-trusted pbt-demo plausible-demo go-pbt-demo \
-  loom loom-demo-check spsc-demo ts-setup ts ts-demo ts-demo-check
+  gobra gobra-demo gobra-demo-check check-trusted spec-mutations report-page pbt-demo plausible-demo go-pbt-demo \
+  loom loom-demo-check spsc-demo reservations-loom reservations-stress ts-setup ts ts-demo ts-demo-check
 
 all: test extract verify
 
 check-trusted:
 	scripts/check-trusted.sh
+
+spec-mutations:
+	scripts/spec-mutations.py
+
+report-page:
+	scripts/report-page/gen.py
 
 test:
 	cargo test
@@ -104,10 +114,12 @@ verus:
 	$(VERUS) $(VERUS_FLAGS) idioms/src/lib.rs
 	$(VERUS) $(VERUS_FLAGS) verus/spsc.rs
 	$(VERUS) $(VERUS_FLAGS) verus/bst_loop.rs
+	$(VERUS) $(VERUS_FLAGS) verus/reservations.rs
 
 # Expected to fail: one error per bug (the eight above, plus a race).
 verus-demo:
 	-$(VERUS) $(VERUS_FLAGS) verus/demo.rs
+	-$(VERUS) $(VERUS_FLAGS) verus/demo_reservations.rs 2>&1 | grep -E -A3 '$(VERUS_ERRORS)'
 
 VERUS_DEMO_BUGS := 9
 verus-demo-check:
@@ -115,6 +127,8 @@ verus-demo-check:
 	  echo "verus demo: $$n errors (expected $(VERUS_DEMO_BUGS))"; test "$$n" -eq $(VERUS_DEMO_BUGS)
 	@n=$$($(VERUS) $(VERUS_FLAGS) verus/demo_spsc.rs 2>&1 | grep -c '^error\[E0382\]'); \
 	  echo "verus spsc demo: $$n errors (expected 1)"; test "$$n" -eq 1
+	@$(VERUS) $(VERUS_FLAGS) verus/demo_reservations.rs 2>&1 | grep -q '^verification results:: [0-9]* verified, 3 errors$$' && \
+	  echo "verus reservations demo: one failed function per planted bug (3)"
 
 # loom builds with --cfg loom, in its own target directory so that it does
 # not rebuild the normal one.
@@ -122,6 +136,19 @@ LOOM := cd spsc && RUSTFLAGS="--cfg loom" CARGO_TARGET_DIR=../target/loom cargo 
 
 loom:
 	$(LOOM)
+
+# The reservation service of ts/src/reservations.ts in Rust: every
+# interleaving of two handlers, for every pair of handler kinds, under loom;
+# the planted_* tests pass when loom finds their bug. LOOM_HANDLERS=3 runs
+# every triple instead: with LOOM_MAX_PREEMPTIONS=2, ~25 s; with 3, ~100 s;
+# without a bound, one triple alone ran for over 4 minutes.
+RESERVATIONS_LOOM := cd reservations && RUSTFLAGS="--cfg loom" CARGO_TARGET_DIR=../target/loom cargo test -q --release --test loom
+
+reservations-loom:
+	$(RESERVATIONS_LOOM) -- --nocapture
+
+reservations-stress:
+	cd reservations && cargo run -q --release --example stress
 
 # The planted bugs, each in its own run: a failure in loom aborts the test
 # process.
@@ -148,24 +175,34 @@ GOBRA_IMAGE ?= ghcr.io/viperproject/gobra@sha256:5e96431b06c2e6209aa767df9153bb4
 # it forces Z3's legacy arithmetic solver, which regressed in the Z3 4.16.0
 # of v26.09 (see README). --noStreamErrors: with Carbon, errors are printed
 # only at the end.
-GOBRA := $(CONTAINER) run --rm -v $(CURDIR)/go:/work:Z $(GOBRA_IMAGE) \
-  --overflow --backend CARBON --noStreamErrors \
+GOBRA_FLAGS := --overflow --backend CARBON --noStreamErrors \
   --projectRoot /work -m github.com/nikicat/formal-verification-eval/go -I /work
+GOBRA := $(CONTAINER) run --rm -v $(CURDIR)/go:/work:Z $(GOBRA_IMAGE) $(GOBRA_FLAGS)
+# For the demo: a time limit per goal (see scripts/boogie-time-limit.sh).
+GOBRA_LIMITED := $(CONTAINER) run --rm -v $(CURDIR)/go:/work:Z \
+  -v $(CURDIR)/scripts/boogie-time-limit.sh:/boogie-time-limit.sh:Z $(GOBRA_IMAGE) \
+  $(GOBRA_FLAGS) --boogieExe /boogie-time-limit.sh
 GOBRA_ERRORS := ERROR viper.gobra.Gobra - \t<
+GOBRA_TIMEOUT := Verification of 'NewMontgomery_[0-9a-f]*_F' timed out
 
 gobra:
 	cd go && go vet ./... && go test -race ./...
 	$(GOBRA) -p /work/sorted
+	$(GOBRA) -p /work/arith
 
-# Expected to fail: one error per bug (the four original ones, plus a race).
+# Expected to fail: one error per bug (the four original ones, a race, and
+# Barrett's rounded-up m), plus a timeout for the three-step Montgomery.
 gobra-demo:
-	-$(GOBRA) -p /work/demo 2>&1 | grep -P -A1 '$(GOBRA_ERRORS)'
+	-$(GOBRA_LIMITED) -p /work/demo 2>&1 | grep -P -A1 "$(GOBRA_ERRORS)|$(GOBRA_TIMEOUT)"
 	cd go && go run ./demo/race
 
-GOBRA_DEMO_BUGS := 5
+GOBRA_DEMO_BUGS := 6
 gobra-demo-check:
-	@n=$$($(GOBRA) -p /work/demo 2>&1 | grep -c -P '$(GOBRA_ERRORS)'); \
-	  echo "gobra demo: $$n errors (expected $(GOBRA_DEMO_BUGS))"; test "$$n" -eq $(GOBRA_DEMO_BUGS)
+	@out=$$($(GOBRA_LIMITED) -p /work/demo 2>&1); \
+	  n=$$(printf '%s\n' "$$out" | grep -c -P '$(GOBRA_ERRORS)'); \
+	  t=$$(printf '%s\n' "$$out" | grep -c -P "^stdin.bpl.*$(GOBRA_TIMEOUT)"); \
+	  echo "gobra demo: $$n errors (expected $(GOBRA_DEMO_BUGS)), $$t timeout (expected 1)"; \
+	  test "$$n" -eq $(GOBRA_DEMO_BUGS) && test "$$t" -eq 1
 
 # TypeScript. NODE_ENV=production would make npm skip the dev dependencies,
 # which are all there is.
@@ -192,15 +229,28 @@ ts:
 	$(TS_NPX) lsc gen --backend=dafny src/intervalSet.ts
 	$(TS_NPX) lsc gen --backend=dafny demo/intervalSet.ts
 	$(TS_NPX) lsc gen --backend=dafny src/stock.ts
+	for f in arith bst; do ($(TS_NPX) lsc gen --backend=dafny src/$$f.ts) && \
+	  ($(TS_NPX) lsc gen --backend=dafny demo/$$f.ts) || exit 1; done
+	$(TS_NPX) lsc guard src/intervalSet.ts
+	sed -i 's#"\./intervalSet\.js"#"./intervalSet.ts"#' ts/src/intervalSet.guarded.ts
 	@git diff --exit-code -- ts/src ts/demo || \
-	  { echo "ts: generated Lean or Dafny is stale; run 'make ts' and commit" >&2; exit 1; }
+	  { echo "ts: generated Lean, Dafny or guard is stale; run 'make ts' and commit" >&2; exit 1; }
 	$(TS_LAKE) build
 	@$(TS_LAKE) env lean Axioms.lean | tee /dev/stderr | \
 	  (! grep -q sorryAx) || \
 	  { echo "ts: a proof depends on sorry" >&2; exit 1; }
 	$(TS_DAFNY) src/intervalSet.ts
 	$(TS_DAFNY) src/stock.ts
+	$(TS_DAFNY) src/arith.ts
+	$(TS_DAFNY) src/bst.ts
 	$(TS_NPX) tla src/intervalSet.tla.ts
+	$(TS_NPX) tla src/arith.tla.ts
+	@# Wrong isqrts, which the invariant must reject: a violation is the pass.
+	@($(TS_NPX) tla src/arith.wrong.tla.ts) 2>&1 | grep -q 'Invariant someWrongAccepted is violated'; s=$$?; \
+	  rm -f ts/src/*_TTrace_*; test $$s -eq 0 || \
+	  { echo "tla-ts: the isqrt invariant accepts a wrong isqrt" >&2; exit 1; }; \
+	  echo "tla-ts: the isqrt invariant rejects every wrong isqrt"
+	$(TS_NPX) tla src/bst.tla.ts
 	$(TS_NPX) tla src/reservations.tla.ts
 	ts/scripts/orders-models.sh
 
@@ -214,6 +264,12 @@ ts-demo:
 	-cd ts && node demo/conformance.ts
 	-for b in $(TS_RESERVATION_BUGS); do echo "-- $$b"; \
 	  ($(TS_NPX) tla demo/reservations.$$b.tla.ts) 2>&1 | sed -n '/^Error/,/^[0-9]* states generated/p'; done
+	-$(TS_DAFNY) demo/arith.ts 2>&1 | grep -A1 'Error:'
+	-$(TS_DAFNY) demo/bst.ts 2>&1 | grep -A1 'Error:'
+	-for b in isqrt barrett montgomery; do echo "-- $$b"; \
+	  ($(TS_NPX) tla demo/arith.$$b.tla.ts) 2>&1 | grep -E 'violated|never ends|No error'; done
+	-$(TS_NPX) tla demo/bst.tla.ts 2>&1 | sed -n '/^Error/,/^[0-9]* states generated/p'
+	-cd ts && node demo/ports.pbt.ts
 	rm -f ts/demo/*_TTrace_*
 
 # Postgres for the cross-process races of ts/src/orders.ts, from its
@@ -244,3 +300,15 @@ ts-demo-check:
 	  ($(TS_NPX) tla demo/reservations.$$b.tla.ts) 2>&1 | grep -q 'Invariant conserved is violated' || \
 	  { echo "ts demo: tla-ts misses $$b" >&2; rm -f ts/demo/*_TTrace_*; exit 1; }; done; \
 	  rm -f ts/demo/*_TTrace_*; echo "ts demo: tla-ts finds every reservation bug"
+	@n=$$($(TS_DAFNY) demo/arith.ts 2>&1 | grep -c 'Error:'); \
+	  echo "ts demo: $$n Dafny errors in arith (expected 5: isqrt 2, Barrett 1, Montgomery 2)"; test "$$n" -eq 5
+	@n=$$($(TS_DAFNY) demo/bst.ts 2>&1 | grep -c 'Error:'); \
+	  echo "ts demo: $$n Dafny errors in bst (expected 2)"; test "$$n" -eq 2
+	@($(TS_NPX) tla demo/arith.isqrt.tla.ts) 2>&1 | grep -q 'A loop never ends' && \
+	  ($(TS_NPX) tla demo/arith.montgomery.tla.ts) 2>&1 | grep -q 'Invariant correct is violated' && \
+	  ($(TS_NPX) tla demo/arith.barrett.tla.ts) 2>&1 | grep -q 'No error has been found' && \
+	  ($(TS_NPX) tla demo/bst.tla.ts) 2>&1 | grep -q 'Invariant matchesBitmap is violated' && \
+	  echo "ts demo: tla-ts finds the hang, Montgomery's and the BST's bugs, and misses Barrett's (outside 32-bit bounds)"; \
+	  s=$$?; rm -f ts/demo/*_TTrace_*; test $$s -eq 0
+	@cd ts && node demo/ports.pbt.ts >/dev/null && \
+	  echo "ts demo: fast-check finds the ports' bugs, and the NTT moduli miss Montgomery's"

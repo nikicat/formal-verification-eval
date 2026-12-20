@@ -224,6 +224,8 @@ operation on machine integers is checked.
 | `hi` starts at `len - 1`, empty slice | `Loop invariant might not be established. Assertion lo <= hi` |
 | `hi` starts at `len - 1` | `Loop invariant might not be established. Assertion x <= a[i]` |
 | insert with a stale position | `Fold might fail. Assertion s.data[i] <= s.data[j]` (the lock invariant, at the second `Unlock`) |
+| Barrett: `m` rounded up | `Postcondition might not hold` (`NewBarrett`: the invariant `m·q ≤ 2³²`) |
+| Montgomery: three Newton steps | a timeout: Z3 never refutes the goal; Boogie's 60 s limit makes it `Verification of 'NewMontgomery…' timed out` |
 
 On an empty slice, the Rust bug is an underflow panic. In Go, `len(a) - 1`
 is `-1`, since `len` is a signed `int`, and the loop happens to return the
@@ -501,6 +503,21 @@ the per-customer quota by write skew at repeatable read. `orders.tla.ts`
 models the isolation levels and finds the same, and `make ts` checks it
 per configuration.
 
+`reservations/` is the same service in Rust, with threads for handlers.
+`make reservations-loom` runs every interleaving of every pair of
+handlers under loom, and finds each planted bug; `make
+reservations-stress` runs the same bugs on real threads, which show them
+in a few runs out of 100 000. `verus/reservations.rs` proves the same
+service in Verus, for two handlers, with a ghost token per handler for the
+stock it has in flight.
+
+`ts/src/arith.ts` and `ts/src/bst.ts` are `isqrt`, Barrett, Montgomery
+and the BST of `src/` in TypeScript, proved with LemmaScript (Dafny),
+model-checked with tla-ts and tested with fast-check; `make ts-demo` runs
+all three on the planted bugs. `arith.ts` also has Barrett and Montgomery
+in `number`: Dafny proves both, and Montgomery is wrong at run time for
+half of all inputs (the number gap; see EVALUATION.md).
+
 ## Property-based testing
 
 `pbt/properties.rs` has the specs of `src/` as proptest properties, each
@@ -525,6 +542,8 @@ demo/src/lib.rs                  the original, buggy crate
 demo/examples/counterexamples.rs the bugs, run against the buggy crate
 demo/examples/race.rs            the race of verus/demo.rs, reproduced with std threads
 scripts/extract.sh               Charon + Aeneas for one crate
+scripts/spec-mutations.py        weakens each spec in turn and records which checks notice
+scripts/report-page/             the one-page summary of REPORT.md (make report-page): tables read from REPORT.md
 lean/Playground/{Types,Funs}.lean   generated: do not edit
 lean/Playground/Spec.lean        specs and proofs
 lean/PlaygroundBuggy/…           generated from demo/, plus the failing proof attempt
@@ -565,15 +584,23 @@ lean/PlaygroundBuggy/Plausible.lean  the same checks with Plausible, on the extr
 spsc/src/lib.rs                  a lock-free SPSC ring buffer, and its planted bugs
 spsc/tests/loom.rs               every interleaving of it, with loom
 spsc/examples/stress.rs          a stress test of it and of its planted bugs
+reservations/src/lib.rs          ts/src/reservations.ts in Rust, threads for handlers, and its planted bugs
+reservations/tests/loom.rs       every interleaving of every pair of handlers, with loom
+reservations/examples/stress.rs  the planted bugs on real threads, for comparison
 verus/spsc.rs                    the ring buffer transcribed into Verus, and proved
 verus/demo_spsc.rs               its protocol bug, rejected by Verus
+verus/reservations.rs            reservations/ transcribed into Verus, proved with ghost tokens per handler
+verus/demo_reservations.rs       its three planted bugs, each rejected by Verus
 go/intervalset/intervalset.go    the Go version: Gobra could not verify it
 verus/verus-version              the Verus release used locally and in CI
 go/sorted/sorted.go              the same functions in Go, with Gobra specs and lemmas
 go/sorted/concurrent.go          SortedSet: a sorted slice behind a mutex with a lock invariant
 go/sorted/spec_checks.go         checks on the Gobra specs
 go/sorted/sorted_test.go         Go tests (run with -race)
+go/arith/                        Barrett and Montgomery reduction in Go, verified with Gobra
 go/demo/demo.go                  the original buggy code in Go, and a racy insert
+go/demo/arith.go                 their planted bugs: m rounded up, three Newton steps
+scripts/boogie-time-limit.sh     a time limit per goal for the Gobra demo, which would run forever without it
 go/demo/race/main.go             the race, reproduced with goroutines
 go/pbt/pbt.go                    the Go specs as rapid properties, with two generators each
 go/pbt/pbt_test.go               runs them against the fixed code
@@ -586,7 +613,16 @@ ts/src/intervalSet.proof.lean    the Lean proof of the contracts
 ts/src/intervalSet.dfy.gen       generated from it by lsc for Dafny: do not edit
 ts/src/intervalSet.dfy           the same, with the hand-written Dafny proof
 ts/src/intervalSet.tla.ts        the tla-ts model: every sequence of inserts, against a bitmap
-ts/src/intervalSet.test.ts       its unit tests (node --test)
+ts/src/intervalSet.test.ts       its unit tests (node --test), and the number gap
+ts/src/intervalSet.guarded.ts    generated by lsc guard: checks the requires at run time
+ts/src/arith.ts                  isqrt, Barrett and Montgomery in TypeScript (bigint), with contracts
+ts/src/arith.invariants.ts       the invariants shared by the two tla-ts models of arith.ts
+ts/src/arith.wrong.tla.ts        wrong isqrts, which the invariant must reject (expected to report a violation)
+ts/src/bst.ts                    the BST in TypeScript, immutable, with contracts
+ts/src/{arith,bst}.dfy           their hand-written Dafny proofs (.dfy.gen: generated)
+ts/src/{arith,bst}.check.ts      their fast-check properties, for the code and the demos
+ts/src/{arith,bst}.tla.ts        their tla-ts models
+ts/demo/{arith,bst}.*            the Rust demo's planted bugs in TypeScript; ports.pbt.ts runs fast-check on them
 ts/src/reservations.ts           an async reservation service over shared entities
 ts/src/stock.ts                  its pure step, proved with LemmaScript (Dafny)
 ts/src/reservations.check.ts     the fast-check scheduler property, for the code and the demos
