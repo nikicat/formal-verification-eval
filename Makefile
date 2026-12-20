@@ -370,6 +370,8 @@ ts-db-stop:
 
 ts-db-check:
 	cd ts && node demo/orders.ts
+	@# The model of the isolation levels against Postgres, statement by statement.
+	cd ts && node src/orders.conformance.ts
 
 ts-demo-check:
 	@$(TS_NPX) tla demo/intervalSet.tla.ts 2>&1 | grep -q 'Invariant matchesBitmap is violated' && \

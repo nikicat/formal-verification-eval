@@ -1006,11 +1006,19 @@ Two checks, each per style and isolation level:
 - **A tla-ts model** (`orders.tla.ts`): two transactions, one step per
   statement, over a model of the database. Under read committed every
   statement reads the latest commit. Under repeatable read, reads come
-  from a snapshot, and an `update` of a row changed since then aborts.
-  Serializable adds a check at commit that nothing read has changed. That
-  is serializable, but stricter than Postgres's SSI, which aborts only on
-  a dangerous cycle. `scripts/orders-models.sh` checks one copy per
+  from a snapshot, taken at the transaction's first statement, and an
+  `update` of a row changed since then aborts. Serializable adds a check
+  at commit that nothing read has changed: serializable, but not
+  Postgres's SSI. `scripts/orders-models.sh` checks one copy per
   configuration and invariant.
+- **The model against Postgres, statement by statement**
+  (`orders.conformance.ts`, task Tm0596). A walk takes random actions of
+  the model and drives two real `reserve` calls in lockstep: each
+  statement goes to Postgres when the model takes its step, and its result
+  reaches the code only then. The model must wait on a lock exactly when
+  the statement blocks in Postgres (has not returned after 150 ms), abort
+  exactly when Postgres raises 40001 or 40P01, and agree on the committed
+  rows and on where each transaction is, after every action.
 
 | Style, isolation level | Stock conserved (Postgres / model) | Quota kept (Postgres / model) |
 |---|---|---|
@@ -1035,12 +1043,29 @@ Two checks, each per style and isolation level:
   pinned by digest, in CI as a service container. Its search is random:
   300 cases per configuration, ~35 s in all. The model is exhaustive for
   two transactions in ~47 s, but it is a model twice over: of the
-  application, kept in step by hand, and of the database. Its
-  serializable level is not Postgres's, so a check that it agrees with
-  Postgres statement by statement, like the one for the in-memory store,
-  would differ by design there; that was not tried.
+  application, kept in step by hand, and of the database.
+- **The lockstep check found the model wrong, where the verdicts were
+  right.** The model took a repeatable-read snapshot at `begin`; Postgres
+  takes it at the transaction's first statement. In a walk where T1
+  begins, T0 commits, then T1 reads the stock, the model read the old
+  stock and went on, and Postgres read the new one and refused. All eight
+  verdicts above came out right with the wrong model: the anomalies do
+  not depend on when the snapshot is taken. With the snapshot moved to
+  the first statement the verdicts are unchanged, and read committed,
+  repeatable read and the locking style agree with Postgres on 200 walks
+  each (~2 min for all).
+- **Serializable differs by design, and the other way round.** The model
+  was described as stricter than SSI. In 200 walks it never aborted where
+  Postgres did not, and Postgres aborted 29 walks where the model went on:
+  two transactions for different customers and items, where the sum over
+  one customer's reservations conflicts with the other's insert. SSI's
+  predicate locks cover pages or whole relations, not rows; an index on
+  `reservations(customer)` brings it to 18, as the planner may still scan
+  so small a table. Either extra abort only causes a retry, so the check
+  ends a walk at one and counts it; any other difference still fails.
 - **Cost.** The service is 61 lines, the Postgres property 74, the model
-  116, and the script that runs it per configuration 34.
+  116, the script that runs it per configuration 34, and the lockstep
+  check ~250.
 
 ## Property-based testing
 

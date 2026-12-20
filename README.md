@@ -500,7 +500,9 @@ isolation level with fast-check's scheduler, one connection per
 transaction. The naive style loses updates at read committed and breaks
 the per-customer quota by write skew at repeatable read. `orders.tla.ts`
 models the isolation levels and finds the same, and `make ts` checks it
-per configuration.
+per configuration. `make ts-db-check` also runs the model and Postgres in
+lockstep (`orders.conformance.ts`): each statement must wait, abort or go
+on in both alike.
 
 `reservations/` is the same service in Rust, with threads for handlers.
 `make reservations-loom` runs every interleaving of every pair of
@@ -644,6 +646,7 @@ ts/demo/{arith,bst}.*            the Rust demo's planted bugs in TypeScript; por
 ts/src/reservations.ts           an async reservation service over shared entities
 ts/src/stock.ts                  its pure step, proved with LemmaScript (Dafny)
 ts/src/arith.contract.ts         contract tests for isqrt, proved from its contract alone
+ts/src/orders.conformance.ts     the model of the isolation levels against Postgres, statement by statement
 ts/scripts/dafny-failing.py      which Dafny declarations fail, for the demo check
 ts/src/reservations.check.ts     the fast-check scheduler property, for the code and the demos
 ts/src/reservations.test.ts      runs it against the real code (node --test)
