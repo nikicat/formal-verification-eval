@@ -337,6 +337,7 @@ ts:
 	  { echo "tla-ts: the isqrt invariant accepts a wrong isqrt" >&2; exit 1; }; \
 	  echo "tla-ts: the isqrt invariant rejects every wrong isqrt"
 	$(TS_NPX) tla src/bst.tla.ts
+	$(TS_NPX) tla src/pump.tla.ts
 	$(TS_NPX) tla src/reservations.tla.ts
 	ts/scripts/orders-models.sh
 
@@ -355,6 +356,7 @@ ts-demo:
 	-for b in isqrt barrett montgomery; do echo "-- $$b"; \
 	  ($(TS_NPX) tla demo/arith.$$b.tla.ts) 2>&1 | grep -E 'violated|never ends|No error'; done
 	-$(TS_NPX) tla demo/bst.tla.ts 2>&1 | sed -n '/^Error/,/^[0-9]* states generated/p'
+	-$(TS_NPX) tla demo/pump.tla.ts 2>&1 | sed -n '/^Error/,/^[0-9]* states generated/p'
 	-cd ts && node demo/ports.pbt.ts
 	rm -f ts/demo/*_TTrace_*
 
@@ -399,7 +401,8 @@ ts-demo-check:
 	  ($(TS_NPX) tla demo/arith.montgomery.tla.ts) 2>&1 | grep -q 'Invariant correct is violated' && \
 	  ($(TS_NPX) tla demo/arith.barrett.tla.ts) 2>&1 | grep -q 'No error has been found' && \
 	  ($(TS_NPX) tla demo/bst.tla.ts) 2>&1 | grep -q 'Invariant matchesBitmap is violated' && \
-	  echo "ts demo: tla-ts finds the hang, Montgomery's and the BST's bugs, and misses Barrett's (outside 32-bit bounds)"; \
+	  ($(TS_NPX) tla demo/pump.tla.ts) 2>&1 | grep -q 'Invariant unitMatchesMode is violated' && \
+	  echo "ts demo: tla-ts finds the hang, Montgomery's, the BST's and the pump's bugs, and misses Barrett's (outside 32-bit bounds)"; \
 	  s=$$?; rm -f ts/demo/*_TTrace_*; test $$s -eq 0
 	@cd ts && node demo/ports.pbt.ts >/dev/null && \
-	  echo "ts demo: fast-check finds the ports' bugs, and the NTT moduli miss Montgomery's"
+	  echo "ts demo: fast-check finds the ports' bugs and the pump's, and the NTT moduli miss Montgomery's"

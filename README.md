@@ -647,6 +647,8 @@ ts/src/reservations.ts           an async reservation service over shared entiti
 ts/src/stock.ts                  its pure step, proved with LemmaScript (Dafny)
 ts/src/arith.contract.ts         contract tests for isqrt, proved from its contract alone
 ts/src/orders.conformance.ts     the model of the isolation levels against Postgres, statement by statement
+ts/src/pump.ts                   an infusion pump's keypad, a UI reducer; pump.tla.ts checks every key sequence
+ts/demo/pump.ts                  the same with a mode-confusion bug: feature tests pass, tla-ts and fast-check find it
 ts/scripts/dafny-failing.py      which Dafny declarations fail, for the demo check
 ts/src/reservations.check.ts     the fast-check scheduler property, for the code and the demos
 ts/src/reservations.test.ts      runs it against the real code (node --test)

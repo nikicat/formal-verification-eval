@@ -781,6 +781,38 @@ a `number` is a double. Two cases here show what that leaves out.
   imports `./intervalSet.js`; with Node running TypeScript directly, the
   Makefile rewrites it to `.ts`.
 
+### A state machine: an infusion pump's keypad
+
+tla-ts should fit best where the state is small and the bug is in the
+order of events. `ts/src/pump.ts` is a UI reducer for a pump's keypad
+(task T65gsa): digits build an entry, `enter` stores it as the rate
+(mL/h) or the volume (mL), and `mode` switches between the two. As UI
+state often does, it keeps what the display shows next to what it is
+derived from. The safety property is the one mode confusion breaks: the
+unit on the display is the unit of the mode the pump is in, so a number
+typed goes where the display says. `ts/demo/pump.ts` plants the bug: a
+`mode` press in the middle of an entry changes the mode and leaves the
+old unit on the display. Type `5`, press `mode`, `enter`: the display
+said mL/h, and 5 is stored as the volume.
+
+| Check | Fixed reducer | Planted bug |
+|---|---|---|
+| Feature tests (5 scenarios, one per feature, as a reducer usually gets) | pass | **pass**: none presses `mode` mid-entry |
+| tla-ts, every key sequence (digits 0 and 1, entries of up to 2 digits) | holds: 160 states, ~3 s | violated: a 3-state trace, `digit(0)`, `mode`, ~3 s |
+| fast-check, random sequences of up to 20 keys | passes | found in 20 of 20 runs, ~3 cases |
+
+- **Exhaustive or random, the bug is shallow.** It needs two key presses
+  in one order, so both find it at once. What misses it is the kind of
+  test a reducer usually gets: one scenario per feature, each written as
+  the feature is meant to be used.
+- **The model is the code.** `pump.tla.ts` (18 lines) only wraps the real
+  reducer in actions; the invariants are functions of `pump.ts`. Its
+  bounds keep the state space small: with digits 0–2 and three-digit
+  entries, the product of the entry, both stored values and the mode ran
+  for over 10 minutes without finishing.
+- **Not tried:** a step-split model of the SPSC protocol, to compare with
+  loom and Verus (the task's other half).
+
 ## Async TypeScript: shared entities
 
 `ts/src/reservations.ts` is a stock-reservation service written as a
@@ -1064,8 +1096,8 @@ Two checks, each per style and isolation level:
   so small a table. Either extra abort only causes a retry, so the check
   ends a walk at one and counts it; any other difference still fails.
 - **Cost.** The service is 61 lines, the Postgres property 74, the model
-  116, the script that runs it per configuration 34, and the lockstep
-  check ~250.
+  121, the script that runs it per configuration 34, and the lockstep
+  check ~240.
 
 ## Property-based testing
 
