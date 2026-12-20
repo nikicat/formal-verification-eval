@@ -1155,12 +1155,14 @@ needed a workaround for almost every function, and could not verify
   before the call.
 
 **5. A green proof is only as good as its spec.** CI checks the specs
-three ways:
+four ways:
 - `make check-trusted` rejects any escape hatch (`trusted`, `assume`,
   `external_body`, `sorry`, …) in the verified code;
 - uniqueness theorems show each spec allows exactly one answer;
 - spec tests show that the right answers meet the spec and the answers of
-  the known bugs do not.
+  the known bugs do not;
+- contract tests, and wrong implementations for the properties, make a
+  later edit that weakens a spec fail (see "Spec drift, measured").
 
 **6. Drift between proofs and code** is not a problem when the proofs sit
 on the shipped code (Verus, Gobra), or when CI regenerates the model and
@@ -1202,7 +1204,9 @@ checks caught every weakening; Lean's and Verus's caught none of
   time for the tool. It did not cope with a slice of structs with
   invariants.
   With an existing Rocq setup, Goose/Perennial is the alternative.
-- **Any tool:** keep the escape-hatch check and the spec checks in CI.
+- **Any tool:** keep the escape-hatch check and the spec checks in CI,
+  including a check that goes through each spec (a contract test, or wrong
+  implementations a property must reject).
 
 ## Caveats
 

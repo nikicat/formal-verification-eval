@@ -543,6 +543,7 @@ demo/examples/counterexamples.rs the bugs, run against the buggy crate
 demo/examples/race.rs            the race of verus/demo.rs, reproduced with std threads
 scripts/extract.sh               Charon + Aeneas for one crate
 scripts/spec-mutations.py        weakens each spec in turn and records which checks notice
+scripts/report-page/             the one-page summary of REPORT.md (make report-page): tables read from REPORT.md
 lean/Playground/{Types,Funs}.lean   generated: do not edit
 lean/Playground/Spec.lean        specs and proofs
 lean/PlaygroundBuggy/…           generated from demo/, plus the failing proof attempt

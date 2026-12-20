@@ -43,12 +43,13 @@
 #   make ts-demo-check     every tool still finds each bug planted in ts/demo
 #   make check-trusted     no verifier escape hatches (trusted, assume, sorry…) in verified code
 #   make spec-mutations    weaken each spec in turn, see which checks notice (~1 h; not in CI)
+#   make report-page       the one-page summary of REPORT.md, in target/report-page/
 
 export PATH := $(HOME)/.elan/bin:$(PATH)
 LAKE := cd lean && lake
 
 .PHONY: all test extract verify demo check-fresh demo-check verus verus-demo verus-demo-check ts-db ts-db-stop ts-db-check \
-  gobra gobra-demo gobra-demo-check check-trusted spec-mutations pbt-demo plausible-demo go-pbt-demo \
+  gobra gobra-demo gobra-demo-check check-trusted spec-mutations report-page pbt-demo plausible-demo go-pbt-demo \
   loom loom-demo-check spsc-demo reservations-loom reservations-stress ts-setup ts ts-demo ts-demo-check
 
 all: test extract verify
@@ -58,6 +59,9 @@ check-trusted:
 
 spec-mutations:
 	scripts/spec-mutations.py
+
+report-page:
+	scripts/report-page/gen.py
 
 test:
 	cargo test

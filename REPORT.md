@@ -233,10 +233,13 @@ whose correctness is not a property of the code alone.
 4. **Put the proof on the shipped code.** Annotate the shipped file, or
    regenerate the model in CI and diff it. Never maintain a transcription
    unless no tool models the real code, and then say so.
-5. **Keep three checks in CI**, whatever the tool:
+5. **Keep four checks in CI**, whatever the tool:
    - no escape hatches;
    - pinned tool versions;
-   - spec tests, so that the spec rejects the known-bad answers.
+   - spec tests, so that the spec rejects the known-bad answers;
+   - a check that goes through each spec, so that an edit that weakens it
+     fails: a contract test that calls the function and proves its exact
+     answer, or, for a property, wrong implementations it must reject.
 6. **Write down what the model leaves out**, such as JavaScript's numbers,
    memory orderings, or a library model stricter than the library. That
    is where the bugs that a green proof cannot see will be.
