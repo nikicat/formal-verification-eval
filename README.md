@@ -18,7 +18,9 @@ shows the exact fact that is no longer true.
 The same functions and specs are also verified with
 [Verus](https://github.com/verus-lang/verus), an SMT-based Rust verifier, for
 comparison: see [Aeneas vs Verus](#aeneas-vs-verus). And in Go, with
-[Gobra](https://github.com/viperproject/gobra): see [Go: Gobra](#go-gobra).
+[Gobra](https://github.com/viperproject/gobra) (see [Go: Gobra](#go-gobra))
+and with goose and [Perennial](https://github.com/mit-pdos/perennial) (see
+[Go: Goose and Perennial](#go-goose-and-perennial)).
 The interval set is also checked in TypeScript, with LemmaScript and
 tla-ts: see [TypeScript](#typescript). [REPORT.md](REPORT.md) is the
 verdict: the approaches compared across languages, with property-based
@@ -222,6 +224,48 @@ types, so every function states which memory it may read or write
 workaround for almost every function, each noted in the code; they are
 listed in [EVALUATION.md](EVALUATION.md#gobra-v2609-the-problems-met).
 
+## Go: Goose and Perennial
+
+The same Go code again, proved with
+[Perennial](https://github.com/mit-pdos/perennial) (MIT), a separation
+logic for Go built on Iris, in Lean 4. `goose` translates each Go package
+into GooseLang, Perennial's model of Go, in `perennial/FvEval/Code`;
+`proofgen` writes the boilerplate about its types and functions in
+`perennial/FvEval/GeneratedProof`. Both are generated: `make goose-gen`
+regenerates them, and CI checks that the checked-in copies match. The
+proofs are Lean files about the translation:
+
+- `perennial/FvEval/Proof/Sorted.lean`: `Isqrt`, `LowerBound`,
+  `InsertAt`, `InsertSorted` and `SortedSet` (`NewSortedSet`, `Insert`,
+  `Snapshot`, under the `sync.Mutex`), with Gobra's specs.
+- `perennial/FvEval/Proof/IntervalSet.lean`: `Contains` and
+  `InsertRange` for `go/intervalset`, which Gobra could not verify, with
+  the specs of Lean and Verus: `Contains(x)` is membership, and
+  `InsertRange` keeps the invariants and adds exactly `[a, b)`.
+
+A spec is a triple, `{{ P }} f(args) {{ RET r; Q }}`: if `P` holds and the
+call returns `r`, then `Q` holds. It is partial correctness: a call that
+never returns satisfies any triple. `make goose` builds the proofs and
+checks that they use only Lean's standard axioms.
+
+`perennial/FvEval/Demo/` has the attempts on the planted bugs, each failing
+on a line marked ✗ (`make goose-demo`; `make goose-demo-check` checks
+that the errors are exactly there):
+
+| Bug | Perennial |
+|---|---|
+| `mid * mid` overflows | `uint.nat m * uint.nat m ≤ uint.nat n` is unprovable from `(m * m).toNat ≤ n.toNat` (the wrapped product) |
+| `hi` starts at `len - 1` | the loop invariant at entry: `x ≤ a[i]` from `len - 1` on, and `0 ≤ len - 1` |
+| insert with a stale position | the lock invariant at the second `Unlock`: `IsLowerBound vs' x pos` is needed, about the data now under the lock, and `pos` was found in the old data `vs` |
+| `IntervalSet`: a touching range not merged | the step of the pure merge theorem that needs the merged range to end before the next one (`counterexample`: `[0, 5)` into `[5, 10)` is invalid) |
+| `hi - lo + 1` overflows at `MaxUint32` | **not found**: the loop never ends, and `wp_Isqrt_max_hangs` proves that call's triple with the postcondition `False` |
+
+The planted `InsertRange` (`go/demo/intervalset`) is written with `append`
+and a linear scan, unlike the fixed one, so its heap proof was not redone:
+the attempt is on the pure merge step. `go/arith` translates, but is not
+proved here. Sizes, effort and the problems met are in
+[EVALUATION.md](EVALUATION.md#goose-and-perennial-a-second-verifier-for-go).
+
 ## Checking the specs
 
 A proof shows that the code meets its spec, not that the spec says what
@@ -268,7 +312,8 @@ and that `remove_range(a, b)` keeps them and removes exactly `[a, b)`.
 `remove_range` was added after the rest, to measure what a change costs:
 which proofs broke, and how much was new (see EVALUATION.md).
 Gobra could not verify the Go version (`go/intervalset/`, on `uint32`);
-see [EVALUATION.md](EVALUATION.md).
+see [EVALUATION.md](EVALUATION.md). Perennial did, with the same specs:
+see [Go: Goose and Perennial](#go-goose-and-perennial).
 
 Both proofs are generic, and state what they need from `T`'s `Ord`:
 - **Lean:** any `T` with a `LinearOrder`, under `LawfulOrd ord`: the Rust
@@ -551,7 +596,7 @@ verus/spsc.rs                    the ring buffer transcribed into Verus, and pro
 verus/demo_spsc.rs               its protocol bug, rejected by Verus
 verus/reservations.rs            reservations/ transcribed into Verus, proved with ghost tokens per handler
 verus/demo_reservations.rs       its three planted bugs, each rejected by Verus
-go/intervalset/intervalset.go    the Go version: Gobra could not verify it
+go/intervalset/intervalset.go    the Go version: Gobra could not verify it; Perennial did
 verus/verus-version              the Verus release used locally and in CI
 go/sorted/sorted.go              the same functions in Go, with Gobra specs and lemmas
 go/sorted/concurrent.go          SortedSet: a sorted slice behind a mutex with a lock invariant
@@ -597,8 +642,15 @@ ts/scripts/orders-models.sh      checks that model once per configuration and in
 ts/demo/orders.ts                runs the Postgres property per style and isolation level (make ts-db-check)
 ts/demo/                         the same, with the planted bug: expected to fail
 ts/Axioms.lean                   the axiom check run by `make ts`
+perennial/                       goose + Perennial: a Lake project pinning Perennial (Lean 4)
+perennial/FvEval/Code/           goose's translation of go/: do not edit (make goose-gen)
+perennial/FvEval/GeneratedProof/ proofgen's boilerplate about it: do not edit
+perennial/FvEval/Proof/          the proofs of go/sorted and go/intervalset
+perennial/FvEval/Demo/           the attempts on go/demo's planted bugs, each failing at a ✗
+perennial/CheckAxioms.lean       #print axioms for every theorem (make goose)
+scripts/goose-demo-check.sh      checks that the demo fails exactly at the ✗ lines
 ts/scripts/vendor.sh             fetches LemmaScript and Velvet, pinned, into ts/.vendor/
-.github/workflows/ci.yml         CI: tests, freshness of the generated Lean, proofs (Lean, Verus, Gobra), demos
+.github/workflows/ci.yml         CI: tests, freshness of the generated Lean, proofs (Lean, Verus, Gobra, Perennial), demos
 ```
 
 The generated files are checked in. After a change to the Rust code, run
@@ -657,6 +709,11 @@ cd - && make verus
 Gobra needs only Docker (or `make gobra CONTAINER=podman`): the Makefile
 runs its container image, pinned by digest, and Go for the tests.
 
+Perennial needs elan and Go: `make goose-tools` fetches Perennial at the
+commit `perennial/lakefile.toml` pins and builds `goose` and `proofgen`
+from it into `perennial/.lake/bin`; `make goose` then builds Perennial
+(the first time, about 13 minutes) and the proofs.
+
 TypeScript needs Node 26 and elan. `make ts-setup` fetches LemmaScript and
 Velvet at pinned commits into `ts/.vendor/`, the npm packages, and
 Mathlib's cache for `ts/` (its own Lean version, v4.35.0), and Dafny's
@@ -678,6 +735,10 @@ release build into `~/.local/share/dafny/` (needs `gh`); then `make ts`.
   `make verus-demo-check`.
 - **Gobra verification (Go)**: `make gobra` (`go vet`, `go test -race`,
   Gobra on `go/sorted`) and `make gobra-demo-check`.
+- **Goose and Perennial (Go)**: `lean-action` builds `perennial/`
+  (Perennial, cached, then the proofs); `make goose-tools goose-gen` must
+  reproduce the checked-in translations; `make goose` (standard axioms
+  only) and `make goose-demo-check`.
 - **Lean verification (Aeneas)**:
   - downloads `aeneas`, `charon` and `charon-driver` from the Aeneas nightly
     release built from the pinned commit (nothing is compiled), and installs
