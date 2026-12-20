@@ -73,6 +73,33 @@ jobs:
       - name: Demo still finds the known bugs
         run: make gobra-demo-check
 
+  # go/sorted and go/intervalset again, translated by goose and proved with
+  # Perennial (Iris separation logic, in Lean 4): perennial/.
+  goose:
+    name: Goose and Perennial (Go)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+      # Installs Lean, caches .lake, and runs `lake build`: Perennial itself
+      # (about 13 minutes when not cached), then the proofs.
+      - name: Proofs
+        uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
+        with:
+          lake-package-directory: perennial
+      - name: Generated Lean matches the Go code
+        run: |
+          make goose-tools goose-gen
+          git status --porcelain perennial/FvEval
+          test -z "$(git status --porcelain perennial/FvEval)"
+      - name: No sorry, standard axioms only
+        run: make goose
+      - name: Demo still finds the known bugs
+        run: make goose-demo-check
+
   verify:
     name: Lean verification (Aeneas)
     runs-on: ubuntu-latest

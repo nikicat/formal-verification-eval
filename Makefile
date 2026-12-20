@@ -241,7 +241,7 @@ GOOSE_PKGS := ./sorted ./intervalset ./arith ./demo ./demo/intervalset
 
 # goose and proofgen, from the Perennial revision that perennial/lakefile.toml pins.
 goose-tools:
-	$(GOOSE_LAKE) update perennial
+	$(GOOSE_LAKE) env true # fetches the pinned packages, if missing
 	cd perennial/.lake/packages/perennial && \
 	  GOBIN=$(GOOSE_BIN) go install ./goose/cmd/goose ./goose/cmd/proofgen
 
