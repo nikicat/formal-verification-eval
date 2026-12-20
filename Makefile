@@ -55,7 +55,7 @@ export PATH := $(HOME)/.elan/bin:$(PATH)
 LAKE := cd lean && lake
 
 .PHONY: all test extract verify demo check-fresh demo-check verus verus-demo verus-demo-check ts-db ts-db-stop ts-db-check \
-  gobra gobra-demo gobra-demo-check model differential differential-demo differential-demo-check check-trusted spec-mutations report-page pbt-demo plausible-demo go-pbt-demo \
+  gobra gobra-demo gobra-demo-check goose-tools goose-gen goose goose-demo goose-demo-check model differential differential-demo differential-demo-check check-trusted spec-mutations report-page pbt-demo plausible-demo go-pbt-demo \
   loom loom-demo-check spsc-demo reservations-loom reservations-stress ts-setup ts ts-demo ts-demo-check
 
 all: test extract verify
@@ -231,6 +231,39 @@ gobra-demo-check:
 	  t=$$(printf '%s\n' "$$out" | grep -c -P "^stdin.bpl.*$(GOBRA_TIMEOUT)"); \
 	  echo "gobra demo: $$n errors (expected $(GOBRA_DEMO_BUGS)), $$t timeout (expected 1)"; \
 	  test "$$n" -eq $(GOBRA_DEMO_BUGS) && test "$$t" -eq 1
+
+# Goose and Perennial (perennial/). The first `lake build` builds Perennial
+# itself: about 13 minutes, 57 CPU-minutes.
+GOOSE_LAKE := cd perennial && lake
+GOOSE_BIN := $(CURDIR)/perennial/.lake/bin
+GOOSE_ROOT := -lean-root github.com/nikicat/formal-verification-eval/go=FvEval
+GOOSE_PKGS := ./sorted ./intervalset ./arith ./demo ./demo/intervalset
+
+# goose and proofgen, from the Perennial revision that perennial/lakefile.toml pins.
+goose-tools:
+	$(GOOSE_LAKE) update perennial
+	cd perennial/.lake/packages/perennial && \
+	  GOBIN=$(GOOSE_BIN) go install ./goose/cmd/goose ./goose/cmd/proofgen
+
+# Translate go/ again, into perennial/FvEval/Code and FvEval/GeneratedProof.
+goose-gen:
+	cd go && $(GOOSE_BIN)/goose -out ../perennial/FvEval/Code $(GOOSE_ROOT) $(GOOSE_PKGS)
+	cd go && $(GOOSE_BIN)/proofgen -out ../perennial/FvEval/GeneratedProof \
+	  -configdir ../perennial/FvEval/Code $(GOOSE_ROOT) $(GOOSE_PKGS)
+
+goose:
+	$(GOOSE_LAKE) build
+	@$(GOOSE_LAKE) env lean CheckAxioms.lean | tee /dev/stderr | \
+	  (! grep -q sorryAx) || \
+	  { echo "goose: a proof depends on sorry" >&2; exit 1; }
+
+# Expected to fail: one error per planted bug of go/demo and
+# go/demo/intervalset, each on a line marked ✗.
+goose-demo:
+	-$(GOOSE_LAKE) build FvEval.Demo 2>&1 | grep -A12 '^error: FvEval/Demo'
+
+goose-demo-check:
+	scripts/goose-demo-check.sh 4
 
 # TypeScript. NODE_ENV=production would make npm skip the dev dependencies,
 # which are all there is.
