@@ -386,6 +386,13 @@ lemma Inverse(q: int, x: int, M: int) returns (a: int)
   a := (q * x - 1) / M;
 }
 
+// q·((R - x4) - f·R), multiplied out: on its own, away from the Newton
+// steps, so Z3 does not search through them (it timed out there, now and then).
+lemma Distribute(q: int, qi: int, R: int, x4: int, f: int)
+  requires qi == (R - x4) - f * R
+  ensures q * qi == q * R - q * x4 - (q * f) * R
+{}
+
 lemma {:isolate_assertions} QinvCorrect(q: int)
   requires 1 < q < 2147483648 && JSRem(q, 2) == 1
   ensures 0 <= montgomeryQinv(q) < r32()
@@ -427,7 +434,7 @@ lemma {:isolate_assertions} QinvCorrect(q: int)
   // q·qi = q·(R - x4) - q·R·⌊…⌋ = R·(q - a4 - q·⌊…⌋) - 1
   var f := (R - x4) / R;
   assert qi == (R - x4) - f * R;
-  assert q * qi == q * R - q * x4 - (q * f) * R;
+  Distribute(q, qi, R, x4, f);
   assert q * x4 == 1 + a4 * R;
   var z := q - a4 - q * f;
   assert q * qi == R * z - 1;
