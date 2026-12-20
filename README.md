@@ -238,10 +238,18 @@ proofs are Lean files about the translation:
 - `perennial/FvEval/Proof/Sorted.lean`: `Isqrt`, `LowerBound`,
   `InsertAt`, `InsertSorted` and `SortedSet` (`NewSortedSet`, `Insert`,
   `Snapshot`, under the `sync.Mutex`), with Gobra's specs.
-- `perennial/FvEval/Proof/IntervalSet.lean`: `Contains` and
-  `InsertRange` for `go/intervalset`, which Gobra could not verify, with
-  the specs of Lean and Verus: `Contains(x)` is membership, and
-  `InsertRange` keeps the invariants and adds exactly `[a, b)`.
+- `perennial/FvEval/Proof/IntervalSet.lean`: `Contains`, `InsertRange`
+  and `RemoveRange` for `go/intervalset`, which Gobra could not verify,
+  with the specs of Lean and Verus: `Contains(x)` is membership, and
+  `InsertRange` (`RemoveRange`) keeps the invariants and adds (removes)
+  exactly `[a, b)`.
+- `perennial/FvEval/Proof/Arith.lean`: `NewBarrett`, `Barrett.Reduce`,
+  `NewMontgomery` and `Montgomery.Reduce` for `go/arith`, with the specs
+  of its Gobra contracts, in core Lean (no Mathlib).
+- `perennial/FvEval/Proof/SpecChecks.lean`: contract tests, as in
+  `go/sorted/spec_checks.go`: `Isqrt(131072) = 362`,
+  `Isqrt(MaxUint32) = 65535` and `LowerBound([3, 3, 3], 3) = 0`, proved
+  from the specs alone.
 
 A spec is a triple, `{{ P }} f(args) {{ RET r; Q }}`: if `P` holds and the
 call returns `r`, then `Q` holds. It is partial correctness: a call that
@@ -257,13 +265,14 @@ that the errors are exactly there):
 | `mid * mid` overflows | `uint.nat m * uint.nat m ≤ uint.nat n` is unprovable from `(m * m).toNat ≤ n.toNat` (the wrapped product) |
 | `hi` starts at `len - 1` | the loop invariant at entry: `x ≤ a[i]` from `len - 1` on, and `0 ≤ len - 1` |
 | insert with a stale position | the lock invariant at the second `Unlock`: `IsLowerBound vs' x pos` is needed, about the data now under the lock, and `pos` was found in the old data `vs` |
-| `IntervalSet`: a touching range not merged | the step of the pure merge theorem that needs the merged range to end before the next one (`counterexample`: `[0, 5)` into `[5, 10)` is invalid) |
+| `IntervalSet`: a touching range not merged | the merge loop's exit: `b < rs[j].Lo` is needed, and the planted loop stops at `b <= rs[j].Lo` (`counterexample`: `[0, 5)` into `[5, 10)` is invalid) |
+| PR #1: `LowerBound` returns on any exact match (`go/demo/pr1`) | at the early return, everything before `mid` must be `< x`, and the invariant knows it only before `lo` |
+| Barrett: `m` rounded up | `NewBarrett`'s invariant `m·q ≤ 2³²`, where only `m·q ≤ 2³² + q - 1` holds |
+| Montgomery: three Newton steps | the negation needs `2³² ∣ q·x₃ - 1`; three steps give `2²⁴` |
 | `hi - lo + 1` overflows at `MaxUint32` | **not found**: the loop never ends, and `wp_Isqrt_max_hangs` proves that call's triple with the postcondition `False` |
 
-The planted `InsertRange` (`go/demo/intervalset`) is written with `append`
-and a linear scan, unlike the fixed one, so its heap proof was not redone:
-the attempt is on the pure merge step. `go/arith` translates, but is not
-proved here. Sizes, effort and the problems met are in
+Each planted bug is the fixed code but for the bug, and each attempt is
+the fixed proof. Sizes, effort and the problems met are in
 [EVALUATION.md](EVALUATION.md#goose-and-perennial-a-second-verifier-for-go).
 
 ## Checking the specs
@@ -289,6 +298,7 @@ specs themselves, run in CI with the proofs:
 | Lean | `lean/Playground/SpecChecks.lean`: three theorems, also in the axiom check | `example`s about `Sorted`, `IsLowerBound` and the `insert_sorted` postcondition |
 | Verus | `verus/spec_checks.rs`: three proof functions | `assert`s on `seq![…]` values |
 | Gobra | `go/sorted/spec_checks.go`: two ghost lemmas | calls such as `r := LowerBound(a, 3)` then `assert r == 0`, proved from the contract alone |
+| Perennial | — | `perennial/FvEval/Proof/SpecChecks.lean`: triples for calls on fixed inputs, proved by `wp_apply` of the spec alone |
 
 Gobra checks a call only against the callee's contract, so its spec tests
 are ordinary Go functions, which `go test` also runs. It has no test for
@@ -596,20 +606,22 @@ verus/spsc.rs                    the ring buffer transcribed into Verus, and pro
 verus/demo_spsc.rs               its protocol bug, rejected by Verus
 verus/reservations.rs            reservations/ transcribed into Verus, proved with ghost tokens per handler
 verus/demo_reservations.rs       its three planted bugs, each rejected by Verus
-go/intervalset/intervalset.go    the Go version: Gobra could not verify it; Perennial did
+go/intervalset/intervalset.go    the Go version, with RemoveRange: Gobra could not verify it; Perennial did
+go/intervalset/intervalset_test.go  inserts and removes, checked against a bitmap
 verus/verus-version              the Verus release used locally and in CI
 go/sorted/sorted.go              the same functions in Go, with Gobra specs and lemmas
 go/sorted/concurrent.go          SortedSet: a sorted slice behind a mutex with a lock invariant
 go/sorted/spec_checks.go         checks on the Gobra specs
 go/sorted/sorted_test.go         Go tests (run with -race)
-go/arith/                        Barrett and Montgomery reduction in Go, verified with Gobra
+go/arith/                        Barrett and Montgomery reduction in Go, verified with Gobra and Perennial
 go/demo/demo.go                  the original buggy code in Go, and a racy insert
 go/demo/arith.go                 their planted bugs: m rounded up, three Newton steps
 scripts/boogie-time-limit.sh     a time limit per goal for the Gobra demo, which would run forever without it
 go/demo/race/main.go             the race, reproduced with goroutines
 go/pbt/pbt.go                    the Go specs as rapid properties, with two generators each
 go/pbt/pbt_test.go               runs them against the fixed code
-go/demo/intervalset/             InsertRange with the bug of demo/src/interval_set.rs, for go/demo/pbt
+go/demo/intervalset/             InsertRange with the bug of demo/src/interval_set.rs, for go/demo/pbt and Perennial
+go/demo/pr1/                     LowerBound as PR #1 changed it, for Perennial
 go/demo/pbt/                     runs them against the planted bugs, with rapid and with Go's fuzzer
 ts/src/intervalSet.ts            the interval set in TypeScript, with LemmaScript contracts
 ts/src/intervalSet.{types,def}.lean  generated from it by lsc: do not edit
@@ -645,7 +657,7 @@ ts/Axioms.lean                   the axiom check run by `make ts`
 perennial/                       goose + Perennial: a Lake project pinning Perennial (Lean 4)
 perennial/FvEval/Code/           goose's translation of go/: do not edit (make goose-gen)
 perennial/FvEval/GeneratedProof/ proofgen's boilerplate about it: do not edit
-perennial/FvEval/Proof/          the proofs of go/sorted and go/intervalset
+perennial/FvEval/Proof/          the proofs of go/sorted, go/intervalset and go/arith, and contract tests
 perennial/FvEval/Demo/           the attempts on go/demo's planted bugs, each failing at a ✗
 perennial/CheckAxioms.lean       #print axioms for every theorem (make goose)
 scripts/goose-demo-check.sh      checks that the demo fails exactly at the ✗ lines

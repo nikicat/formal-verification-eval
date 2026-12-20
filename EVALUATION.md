@@ -47,11 +47,11 @@ measurements, as of December 2026; the verdict across languages is in
 
 | | Aeneas + Lean | Verus | Gobra | Goose + Perennial |
 |---|---|---|---|---|
-| Hand-written specs and proofs | ~190 lines (232 with comments) | ~45 lines of annotations | ~130 lines of annotations, including arithmetic lemmas | ~390 lines (no comments or blanks; with `InsertAt`), ~140 more for `SortedSet` |
+| Hand-written specs and proofs | ~190 lines (232 with comments) | ~45 lines of annotations | ~130 lines of annotations, including arithmetic lemmas | ~390 lines (no comments or blanks; with `InsertAt`), ~140 more for `SortedSet`; contract tests ~90 |
 | Proof effort | many iterations: tactics, list lemmas, quirks of the library's models (`deref`, `Vec::set`) | passed on the first run, after one syntax fix | many iterations, mostly working around the tool | 39 build rounds, with `SortedSet`: tactics, and word arithmetic with `word` and `omega` |
-| CI time | ~2.5 min (proofs ~3 s with Mathlib cached) | ~20 s (~1 s locally) | ~70 s; ~3 min with the spec checks | ~13 min to build Perennial when not cached (57 CPU-minutes); the proofs, `go/intervalset` included, ~30 s |
+| CI time | ~2.5 min (proofs ~3 s with Mathlib cached) | ~20 s (~1 s locally) | ~70 s; ~3 min with the spec checks | ~13 min to build Perennial when not cached (57 CPU-minutes); then ~55 s for all the proofs (`go/intervalset` 33 s) |
 | The 4 original bugs | found, as unprovable Lean goals | found, at the Rust line | found, at the Go line | 3 of 4, as unprovable goals: `hi - lo + 1` at `MaxUint32` makes `Isqrt` hang, and a hang is outside a partial-correctness triple (below) |
-| PR #1 (passed every test) | found | found | found (by the spec tests) | not tried |
+| PR #1 (passed every test) | found | found | found (by the spec tests) | found: at the early return, nothing shows that everything before `mid` is `< x` |
 | Concurrency | not supported | lock invariant (`RwLock`); the race is rejected. Lock-free: proved, in a transcription; memory orderings out of reach | lock invariant (`sync.Mutex`); the race is rejected | lock invariant (`sync.Mutex`); the race is rejected |
 | Trusted | Lean kernel, plus the Rust → Lean translation and Aeneas's models of `std` | Verus, Z3, `vstd`'s specs of `std` | Gobra, Viper, Z3 / Boogie, Gobra's stubs of `std` | Lean kernel, goose's translation, Perennial's semantics of Go; `sync.Mutex`'s spec is proved against goose's translation of Go's own `sync`, down to models of `sync/atomic` and the runtime's semaphores |
 | Messages point at | Lean goals about the generated code | lines of the Rust source | lines of the Go source | Lean goals about the generated code |
@@ -71,11 +71,11 @@ exactly `[a, b)`, and that nothing panics or overflows.
 
 | | Aeneas + Lean | Verus | Gobra | Goose + Perennial |
 |---|---|---|---|---|
-| Result | proved | proved | **not verified** | proved (`InsertRange`, `Contains`; no `remove_range` in Go) |
+| Result | proved | proved | **not verified** | proved, `RemoveRange` included (ported to Go to measure the change, below) |
 | Hand-written lines, before `remove_range` (no comments or blanks; the Rust is 71) | ~400 of proof (~690 with it) | ~105 of contracts and invariants on the code, ~300 of lemmas (~450 with it), ~130 of order laws | — | ~600 of proof (the Go is 59 lines), ~175 of them the pure merge theorem |
 | Generic over `T` | any `LinearOrder` the `Ord` instance computes; proved for `u32` | any `T` with vstd's `obeys_cmp::<T>()`, which vstd proves for integers | no (`uint32`) | no (`uint32`) |
 | Check time | a few seconds | ~1 s | 6–10 min per function, unfinished | ~30 s |
-| Planted bug (a range touching on the right is not merged; the hand-written test passes) | found: one unprovable goal | found: one failed lemma precondition | — | found, in the pure merge step only: the planted Go is written with `append`, and its heap proof was not redone |
+| Planted bug (a range touching on the right is not merged; the hand-written test passes) | found: one unprovable goal | found: one failed lemma precondition | — | found: one unprovable goal, where the merge loop's exit must give `b < rs[j].Lo` |
 | Hard part | index arithmetic on the rebuilt list | Z3's resource limit: one big function had to be split into helpers, and `mem` made opaque | the tool (below) | the heap proof's bookkeeping: three loops, each with its own invariant over the slices |
 
 - **Verus lost its lead.** On the three functions it needed a quarter of
@@ -131,13 +131,13 @@ existing helper `splice`, which put one merged range in place of
 adds a linear scan for the end (`first_starting_from`) and a helper that
 cuts `[a, b)` out of the first and last range met (`trim`).
 
-| | Aeneas + Lean | Verus |
-|---|---|---|
-| Existing proofs that broke | the last copy loop of `splice` (renamed, below) and the spec of `splice`; the list lemmas `getElem!_splice`, `length_splice`, `Valid.splice`, `Mem.splice`; `insert_range.spec` (a few lines) | `spliced`, `lemma_splice` (for `insert_range`), `lemma_spliced_index`, `lemma_splice_valid`, `lemma_splice_mem`; and the buggy copy in `verus/demo_interval_set.rs`, which shares the lemmas, had to take the new `splice` |
-| Repair | ~175 lines rewritten, 2 build rounds | ~130 lines rewritten, 2 runs: one resource-limit timeout, fixed by a case split |
-| New proof for `remove_range` | ~240 lines, ~14 build rounds | ~140 lines of lemmas plus contracts and invariants on 3 functions, 3 runs: a misnamed spec, one missing `use_type_invariant` |
-| Agent time (wall clock) | ~4 min repair, ~9 min new | ~4 min in all |
-| Code changed for the tool | `trim` became its own function (below) | none |
+| | Aeneas + Lean | Verus | Goose + Perennial (Go) |
+|---|---|---|---|
+| Existing proofs that broke | the last copy loop of `splice` (renamed, below) and the spec of `splice`; the list lemmas `getElem!_splice`, `length_splice`, `Valid.splice`, `Mem.splice`; `insert_range.spec` (a few lines) | `spliced`, `lemma_splice` (for `insert_range`), `lemma_spliced_index`, `lemma_splice_valid`, `lemma_splice_mem`; and the buggy copy in `verus/demo_interval_set.rs`, which shares the lemmas, had to take the new `splice` | the tail of `InsertRange`'s proof after its merge loop (its two copy loops, now in `splice`); the planted `InsertRange` of the demo, regenerated from the new proof |
+| Repair | ~175 lines rewritten, 2 build rounds | ~130 lines rewritten, 2 runs: one resource-limit timeout, fixed by a case split | ~230 lines (`splice`'s three copy loops, and its call) for the 133 they replace, 4 build rounds |
+| New proof for `remove_range` | ~240 lines, ~14 build rounds | ~140 lines of lemmas plus contracts and invariants on 3 functions, 3 runs: a misnamed spec, one missing `use_type_invariant` | ~415 lines: ~210 for the pure theorem (`remove_correct`), ~205 for the heap proofs of `firstStartingFrom`, `trim` and `RemoveRange`; 4 build rounds |
+| Agent time (wall clock) | ~4 min repair, ~9 min new | ~4 min in all | ~13 min in all, the Go change and its test included |
+| Code changed for the tool | `trim` became its own function (below) | none | none: `splice` and `trim` follow the Rust |
 
 - **A change to a shared helper costs a re-proof of the helper, not of its
   callers.** Generalizing `splice` broke `insert_range`'s proof in both
@@ -162,6 +162,14 @@ cuts `[a, b)` out of the first and last range met (`trim`).
   four copies. Moved into `trim`, they get a spec of their own, and
   `remove_range`'s proof is a straight line of `step`s. Verus did not need
   it, but it reads better.
+- **In Perennial the change cost the same kind of work, in more lines.**
+  `splice` took `InsertRange`'s copy loops as they were, plus a third for
+  `mid`; the merge loop and its pure theorem stood. The pure theorem of
+  `RemoveRange` went through on its first build: written with `Valid` and
+  `Mem` of appended lists (`take i ++ pieces ++ drop j`) rather than with
+  indices, it needs no index arithmetic. The heap proofs took three
+  rounds, for Perennial's specs of `append` and slice literals, and for
+  the `nil` slice that `var mid []Range` starts as.
 - **The time is an agent's, not a person's.** Both proofs were written by
   the same agent that wrote the code, in one sitting, with the existing
   `insert_range` proofs as a pattern. A person new to either tool would
@@ -336,6 +344,40 @@ planted bugs.
   4294967295`. Wrapping `uint32` multiplication is written as a `uint64`
   product reduced mod 2³²: Gobra's `--overflow` rejects the wrapping
   operation itself.
+
+### And with Goose and Perennial
+
+`perennial/FvEval/Proof/Arith.lean` proves the same Go code, with the
+specs of Gobra's contracts, in core Lean: Perennial's project has no
+Mathlib, so there is no `ZMod`, `ring`, `nlinarith` or
+`linear_combination`.
+
+| | Barrett | Montgomery |
+|---|---|---|
+| Result | proved | proved |
+| Proof and specs (no comments or blanks) | ~115 lines | ~225 lines |
+| Iterations | 9 builds of the file, and 6 checks of single lemmas, for both | |
+| Check time | ~5 s for both | |
+| Planted bug | found: `NewBarrett`'s invariant `m·q ≤ 2³²`, where only `m·q ≤ 2³² + q - 1` holds | found, at once: the last step needs `2³² ∣ q·x₃ - 1`, and three steps give `2²⁴` |
+
+- **`grind` stands in for `ring`.** The Newton step is one lemma about
+  integers: if `N ∣ q·x - 1` and `y ≡ x·(2 - q·x)` modulo `2³²`, then
+  `M ∣ q·y - 1` for any `M` dividing both `2³²` and `N²`. Applied four
+  times, from `8 ∣ q² - 1`, it gives `2⁶`, `2¹²`, `2²⁴`, then `2³²`.
+  Divisibility is an explicit witness, with `grind` checking the ring
+  identity behind it; congruences modulo `2³²` come from `omega`, which
+  knows `%` by a constant.
+- **The inequalities are written out, as in Gobra.** Barrett's bounds are
+  the products of Gobra's lemmas (`d·q·2³² ≤ x·m·q ≤ x·2³²`), each made
+  with `Nat.mul_le_mul` and closed by `grind`.
+- **Word arithmetic is the rough edge.** Perennial's `word` tactic does not
+  know the value of a product or a quotient of words (`toNat` of `*` or
+  `/`); `BitVec.toNat_mul` and `BitVec.toNat_udiv` do. `bv_decide` would
+  bit-blast them, but it rests on `Lean.ofReduceBool`, an axiom beyond the
+  standard three, so it was not used.
+- **A false goal fails at once.** The three-step Montgomery fails with a
+  type mismatch (`16777216 ∣ …` for `4294967296 ∣ …`), where Gobra's Z3
+  searched until a time limit.
 
 ## Ownership: a binary search tree
 
@@ -1117,6 +1159,8 @@ tools, Gobra most of it).
 | Verus, first | ❌ nothing | ❌ nothing | ❌ nothing | ✅ spec checks: the uniqueness lemma and the "PR #1's answer is rejected" check |
 | Verus, with contract tests | ✅ contract test | ✅ contract test | ✅ contract test | ✅ |
 | Gobra | ✅ spec check | ✅ spec check | ✅ spec check | ✅ spec check |
+| Goose + Perennial, first | 🟡 the proof breaks: a `⟨…⟩` pattern assumed the spec's shape | ❌ nothing | ❌ nothing | 🟡 the proof breaks, likewise |
+| Goose + Perennial, with contract tests | ✅ (the old pattern still breaks first) | ✅ contract test | ✅ contract test | ✅ (likewise) |
 | LemmaScript (Dafny) | ❌ nothing | ❌ nothing: `lsc regen` merges the new `requires` into the hand-written proof, which still verifies | ❌ nothing | not run |
 | proptest, fast-check, tla-ts, first | ❌ nothing | n/a | n/a | not run |
 | proptest, fast-check, tla-ts, with wrong implementations | ✅ the wrong-implementation check: "always 0" passes the weakened property | n/a | n/a | not run |
@@ -1133,7 +1177,10 @@ tools, Gobra most of it).
   contract tests too (`isqrt_contract_131072`, `isqrt_contract_max` and
   `lower_bound_contract_first_copy` in `SpecChecks.lean`; their
   counterparts in `verus/spec_checks.rs`), about 75 lines with comments, and the
-  rerun caught all eight weakenings.
+  rerun caught all eight weakenings. Perennial's
+  (`perennial/FvEval/Proof/SpecChecks.lean`) call the function by
+  `wp_apply` of its spec alone, never unfolding the code, and caught its
+  four.
 - **A shared definition is protected by its checks.** `lower_bound`'s spec
   is a named definition (`is_lower_bound`) that the contract and the spec
   checks both use, so loosening it breaks the checks, in Verus as in
@@ -1208,11 +1255,12 @@ container image).
 
 | | Goose + Perennial |
 |---|---|
-| Setup | `make goose-tools` (builds `goose` and `proofgen` from the pinned commit); the first `lake build` builds Perennial: 12.6 min, 57 CPU-minutes, 2,810 jobs. Then ~30 s for all the proofs |
-| Translation | `go/sorted` (with `sync.Mutex`), `go/arith`, `go/demo` and the planted `InsertRange` (`append`, slicing, `min`, `max`) as written. `go/intervalset` needed one change: goose refuses a struct copy from one memory place to another (`res[k] = rs[k]`), so its two copy loops copy through a local |
+| Setup | `make goose-tools` (builds `goose` and `proofgen` from the pinned commit); the first `lake build` builds Perennial: 12.6 min, 57 CPU-minutes, 2,810 jobs. Then ~55 s for all the proofs |
+| Translation | `go/sorted` (with `sync.Mutex`), `go/arith` and `go/demo` as written, `append`, slice literals and `min`/`max` included. `go/intervalset` needed one change: goose refuses a struct copy from one memory place to another (`res[k] = rs[k]`), so its copy loops copy through a local |
 | Specs | Iris triples, `{{ P }} f(args) {{ RET r; Q }}`: partial correctness. `go/sorted` has Gobra's specs; `go/intervalset` has Lean's and Verus's, about the set of values |
-| Proofs | `go/sorted`: ~390 lines (no comments or blanks), ~140 more for `SortedSet`; 39 build rounds. `go/intervalset`: ~600 lines, 68 rounds (about 10 of them on one hang, below) |
-| Planted bugs | each attempt fails once, on a line marked ✗ (`make goose-demo-check`); the `MaxUint32` hang is not found |
+| Proofs | `go/sorted`: ~390 lines (no comments or blanks), ~140 more for `SortedSet`; 39 build rounds. `go/intervalset`: ~600 lines, 68 rounds (about 10 of them on one hang, below); then `RemoveRange`, ~645 more, 8 rounds. `go/arith`: ~340 lines, 9 rounds. Contract tests: ~90 lines |
+| Planted bugs | 7 attempts, each failing once, on a line marked ✗ (`make goose-demo-check`): `mid * mid` in `Isqrt`; `hi` starting at `len - 1` in `LowerBound`, which covers its two original bugs; the racy insert; PR #1; the `IntervalSet` merge; Barrett; Montgomery. The `MaxUint32` hang is not found |
+| Spec drift | the four weakenings of `scripts/spec-mutations.py`: two caught without contract tests, only because a tactic broke; all four with them |
 | Axioms | Lean's standard three, for every theorem (`CheckAxioms.lean`) |
 
 The proofs are tactic proofs, as in Lean, but about a heap: each loop
@@ -1236,11 +1284,14 @@ postcondition `False`. The `mid * mid` overflow, whose effect is a wrong
 answer, is found. (Verus and Lean prove termination as well, with
 `decreases`.)
 
-The planted `InsertRange` is written differently from the fixed one (a
-linear scan and `append`), so its heap proof was not redone. Its attempt
-is the step of `merge_correct` that the bug breaks (the loop stops at
-`b <= rs[j].Lo` instead of `b < rs[j].Lo`), with a proved counterexample:
-inserting `[0, 5)` into `[5, 10)` gives an invalid result.
+Each planted bug is the fixed code but for the bug, as in the Rust demo,
+and each attempt is the fixed proof, failing at the obligation the bug
+breaks. The planted `InsertRange` (the merge loop runs while
+`rs[j].Lo < b`, not `<= b`) fails where the loop's exit must give
+`b < rs[j].Lo`; a proved counterexample shows that inserting `[0, 5)` into
+`[5, 10)` then gives an invalid result. PR #1's `LowerBound`, which returns
+as soon as `a[mid] == x`, fails at that return: the invariant knows only
+that the elements before `lo` are `< x`, not those before `mid`.
 
 The problems met, each worked around in the proof:
 
@@ -1250,6 +1301,9 @@ The problems met, each worked around in the proof:
 | A loop condition comes out either as `P` or as `#(decide P) = #true`, with the branch left unreduced, depending on the context | the proof accepts both (`go.intoVal_inj`, then `simp`) |
 | `word` ran for over 15 minutes, with no timeout or error, on one index equation (`k - j + i + 1` has no overflow) in one branch's context; the same goal passed in the other branch | the equation as a standalone lemma (`sint_shift`), which `word` proves at once |
 | `iframe` does not see through a named conjunction (`"HI" ∷ (…)`), and `iexists` does not unfold a definition | `isplitl`, `unfold` |
+| `word` does not know the value of a product or a quotient of words | `BitVec.toNat_mul`, `BitVec.toNat_udiv`, then `word` on the rest |
+| `push_cast` hits the recursion limit on casts next to `2 ^ 32` | `Int.natCast_add`, `Int.natCast_mul` by hand |
+| A module that fails to build cannot be imported, so each demo file defines its package's instances itself | instances with distinct names |
 
 **What is trusted.** The Lean kernel; goose's translation; GooseLang's
 semantics and Perennial's model of Go. `sync.Mutex`'s spec is not assumed:
@@ -1258,7 +1312,10 @@ models of `sync/atomic` and the runtime's semaphores. The theorems take
 each package's `Assumptions` as a hypothesis: what goose's output states
 about the package (each function unfolds to its translation, each struct
 field has its step rules). `make check-trusted` checks the proofs and the
-generated files for escape hatches.
+generated files for escape hatches. Perennial itself has `sorry`
+placeholders for types it does not model yet, such as `sync.Map`'s
+internals; nothing here uses them, and `make goose` fails if a theorem
+depends on `sorryAx`.
 
 ## Findings, recommendations and caveats
 
