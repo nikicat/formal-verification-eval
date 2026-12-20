@@ -182,28 +182,9 @@ What the lock invariant cannot say: that every insert lands, or what the
 result contains. That is a property of all the threads together, and needs
 ghost state they share (`vstd::tokens`, or Verus's state machines).
 
-**Effort**, measured on this repo:
-
-| | Aeneas + Lean | Verus |
-|---|---|---|
-| Specs and proofs | `lean/Playground/Spec.lean`: 232 non-blank lines (specs, invariants, proofs, list lemmas) | about 45 lines of annotations in `verus/lib.rs` |
-| Proof work | many iterations: tactics, list lemmas, model quirks (`deref`, `Vec::set`) | passed on the first run, after one syntax fix (`final(v)` for `&mut` results) |
-| Checking time | about 3 s for the proofs (Mathlib and the Aeneas library prebuilt) | about 1 s |
-| Messages point at | Lean goals about the generated code | lines of the Rust source |
-
-**What each one trusts.** Lean's kernel checks every proof step, but the
-translation from Rust (Charon, Aeneas) and Aeneas's models of the standard
-library are trusted. Verus checks the code it compiles, with no separate
-translation, but trusts Verus itself, Z3, and `vstd`'s specs of the standard
-library. SMT proofs can also break in ways that are hard to debug when a
-change makes Z3 slower or makes it miss a quantifier instance; Lean proofs
-fail at a specific step.
-
-**When to pick which.** Verus, for fast, mostly automatic proofs written
-next to the code. Aeneas, for proofs in Lean: reusing Mathlib, stating
-specs in ordinary mathematics, or connecting the code to a formalization
-that already exists in Lean (as SymCrypt does with its cryptographic
-standards).
+Their effort, checking time and trusted base are compared in
+[EVALUATION.md](EVALUATION.md#results-the-three-functions), and when to
+pick which in [REPORT.md](REPORT.md#by-language).
 
 ## Go: Gobra
 
@@ -235,50 +216,11 @@ false at entry. `go run ./demo/race` (in `go/`) reproduces the race, which
 `go test -race` cannot catch: every access holds the lock, so there is no
 data race, only a logic one.
 
-**What it took.** About 130 lines of annotations, more than Verus's 45. Go
-has no ownership types, so every function says which memory it may read
-or write: `acc(a, 1/4)`, a fractional permission. Gobra v26.09 also needed
-workarounds for its own bugs and gaps, each noted in the code:
-
-- A quantifier inside a ghost pure function crashes it under `--overflow`
-  ([gobra#1159](https://github.com/viperproject/gobra/issues/1159), filed
-  from this repo), so "sorted" is written out in every contract instead of
-  being a predicate.
-- It does not assume that a `uint32` is `>= 0`, or that `len(s)` fits in an
-  `int` ([gobra#1028](https://github.com/viperproject/gobra/issues/1028),
-  [#192](https://github.com/viperproject/gobra/issues/192)). Contracts state
-  both.
-- `append` crashes it under `--overflow`
-  ([#1132](https://github.com/viperproject/gobra/issues/1132)), so
-  `InsertSorted` builds a new slice with `make` and loops, and returns it.
-  A slice literal such as `[]uint32{1, 3, 5}` crashes it the same way.
-- The overflow check ignores short-circuiting
-  ([#816](https://github.com/viperproject/gobra/issues/816)):
-  `mid == 0 || a[mid-1] < x` is reported as reading `a[-1]`.
-- The default backend (Silicon) times out on `Isqrt`'s arithmetic, even on
-  a lemma that is only transitivity over products. The cause is a
-  regression in Z3: Silicon runs it with the legacy arithmetic solver
-  (`smt.arith.solver 2`). With that solver, Z3 4.8.7 (Gobra v26.02) proves
-  the query in 0.4 s, while Z3 4.16.0 (Gobra v26.09) times out. Z3's
-  current solver (`6`) proves it in 0.1 s
-  ([silicon#1043](https://github.com/viperproject/silicon/issues/1043),
-  filed from this repo). The Carbon backend (Boogie) is unaffected, so
-  `make gobra` uses it. The arithmetic is still split into small ghost
-  lemmas, e.g. `x <= y ⇒ x*z <= y*z` by induction, because Z3 does not
-  find those facts on its own, and does not always prove the same thing
-  twice: without a lemma for `0 <= n/m <= n`, the overflow check of
-  `n/mid` passed in some runs and failed in others.
-- Permissions are easy to get subtly wrong. If `InsertSorted` hands *all*
-  of its permission to `LowerBound`, everything `LowerBound` proved about
-  the slice is forgotten on return, because without permission the slice
-  may have changed. Callees take a quarter.
-
-**Verus vs Gobra.** They work the same way: annotations on real code, and
-an SMT solver. Verus gets aliasing facts for free from Rust's borrow
-checker, has a larger community, and here verified everything on the first
-run. Gobra keeps the code plain Go and has been used on production
-concurrent code ([VerifiedSCION](https://verified-scion.github.io)), but on
-this sample it was much less polished.
+About 130 lines of annotations, against Verus's 45: Go has no ownership
+types, so every function states which memory it may read or write
+(`acc(a, 1/4)`, a fractional permission). Gobra v26.09 also needed a
+workaround for almost every function, each noted in the code; they are
+listed in [EVALUATION.md](EVALUATION.md#gobra-v2609-the-problems-met).
 
 ## Checking the specs
 
@@ -746,7 +688,9 @@ release build into `~/.local/share/dafny/` (needs `gh`); then `make ts`.
     Lean, fetches Mathlib's build cache, and runs `lake build`, which checks
     the proofs;
   - `make verify` (no `sorry`, standard axioms only) and `make demo-check`
-    (the buggy crate still fails with its eight errors).
+    (the buggy crate still fails with its eight errors);
+  - `make differential differential-demo-check`: the proved model of
+    `model/` agrees with the Rust code, and still finds the planted bug.
 
 - **TypeScript (LemmaScript, tla-ts)**: the npm packages and
   `ts/scripts/vendor.sh` and Dafny, then `lean-action` on `ts/`, `make ts`

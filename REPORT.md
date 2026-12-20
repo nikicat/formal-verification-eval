@@ -158,7 +158,7 @@ What this shows, and what else was seen:
 | Shared state behind locks | Verus, Gobra | Both reject the race that `go test -race` and tests miss. |
 | Lock-free code, memory orderings | loom | No verifier tried here can state a memory ordering. loom is exhaustive, but only for the scenario it is given. |
 | Async TypeScript over shared entities | fast-check's scheduler, plus a tla-ts step model where exhaustiveness is worth a second copy | No verifier tried accepts `await`. Ordinary tests missed both races; the scheduler found them in a few cases on the real code. Prove only the pure core, in its own module. |
-| Transactions on a shared database | fast-check's scheduler against the real database, per isolation level; a model of the isolation levels for an exhaustive search | Both found lost updates at read committed and write skew at repeatable read, and nothing at serializable or with row locks. The model also models the database: its serializable level is not Postgres's. |
+| Transactions on a shared database | fast-check's scheduler against the real database, per isolation level; a model of the isolation levels for an exhaustive search | Both found lost updates at read committed and write skew at repeatable read, and nothing at serializable or with row locks. The model also models the database: its serializable level is not Postgres's. State the isolation level each transaction needs. |
 | State machines, reducers, protocols in TypeScript | tla-ts | No annotations, runs the real code, gives a minimal trace. Bounds are small by default. |
 | TypeScript that must be correct for all inputs | LemmaScript, with care | Contracts sit in the TypeScript, but the proof is about integers and plain objects; guard the inputs at run time. |
 | Go beyond small functions | Nothing tried was good enough | Gobra could not verify a slice of structs with invariants; rapid was the only working check of `IntervalSet` in Go. |
@@ -173,14 +173,18 @@ whose correctness is not a property of the code alone.
 - **Rust** has the most options, and the clearest split:
   - **Verus** for most code. It is fast, the proofs sit on the shipped
     file, it handles locks, and it accepts idiomatic Rust.
-  - **Aeneas + Lean** for deep properties. Its trusted base is small and
-    it can use Mathlib, but it covers sequential, safe Rust only.
+  - **Aeneas + Lean** for deep properties. Its trusted base is small, it
+    can use Mathlib, and the code can be tied to an existing formalization
+    (as in Microsoft's verification of SymCrypt), but it covers
+    sequential, safe Rust only.
   - **loom** for anything lock-free.
   - **proptest** first, always.
 - **Go** has one verifier, and it is the weakest link. Gobra works on
   small functions with workarounds, and failed on the data structure. For
   Go, rapid properties (plus the race detector) are the realistic level
-  today.
+  today. Pin Gobra's version and budget time for the tool. With an
+  existing Rocq setup, Goose/Perennial is the alternative; it was not
+  tried here (task Tj5apa).
 - **TypeScript** has young tools with real promise:
   - **tla-ts** is the cheapest exhaustive check for stateful logic.
   - **LemmaScript** gives two proof routes from one annotated file, but
@@ -253,5 +257,7 @@ whose correctness is not a property of the code alone.
   absolute times are not those of a person new to the tools.
 - **PBT's generators were written knowing where the bugs are**, which is a
   best case for PBT.
+- **The Lean proofs could likely be shorter** with more of Aeneas's
+  automation.
 - **The versions are pinned and dated.** Gobra's problems are those of
   v26.09, and LemmaScript and tla-ts are pre-1.0 and change fast.
