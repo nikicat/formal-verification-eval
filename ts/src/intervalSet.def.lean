@@ -92,3 +92,43 @@ method insertRange (s : Array Range) (a : Int) (b : Int) returns (res : Array Ra
         hi := (s[j]!).hi
       j := j + 1
     return s.extract 0 i ++ #[{ lo := lo, hi := hi }] ++ s.extract j s.size
+
+method firstStartingFrom (s : Array Range) (i : Index) (b : Int) returns (res : Index)
+  requires require_1: (i ≤ s.size : Prop)
+  ensures ensures_1: (i ≤ res : Prop)
+  ensures ensures_2: (res ≤ s.size : Prop)
+  ensures ensures_3: (∀ k : Nat, i ≤ k → k < res → (s[k]!).lo < b : Prop)
+  ensures ensures_4: (res < s.size → b ≤ (s[res]!).lo : Prop)
+  do
+    let mut j : Index := i
+    while j < s.size && (s[j]!).lo < b
+      invariant invariant_1: (i ≤ j : Prop)
+      invariant invariant_2: (j ≤ s.size : Prop)
+      invariant invariant_3: (∀ k : Nat, i ≤ k → k < j → (s[k]!).lo < b : Prop)
+      decreasing s.size - j
+    do
+      j := j + 1
+    return j
+
+method trim (s : Array Range) (i : Index) (j : Index) (a : Int) (b : Int) returns (res : Array Range)
+  requires require_1: (i ≤ j : Prop)
+  requires require_2: (j ≤ s.size : Prop)
+  ensures ensures_1: (res = Pure.trim s i j a b : Prop)
+  do
+    return Pure.trim s i j a b
+
+method removeRange (s : Array Range) (a : Int) (b : Int) returns (res : Array Range)
+  requires require_1: (Pure.valid s : Prop)
+  requires require_2: (Pure.safeInt a : Prop)
+  requires require_3: (Pure.safeInt b : Prop)
+  ensures ensures_1: (Pure.valid res : Prop)
+  ensures ensures_2: (∀ x : Int, Pure.mem res x ↔ Pure.mem s x ∧ ¬(a ≤ x ∧ x < b) : Prop)
+  do
+    if a ≥ b then
+      return s
+    let _t2 ← firstEndingAtOrAfter s a
+    let i : Index := _t2
+    let _t3 ← firstStartingFrom s i b
+    let j : Index := _t3
+    let _t4 ← trim s i j a b
+    return s.extract 0 i ++ _t4 ++ s.extract j s.size

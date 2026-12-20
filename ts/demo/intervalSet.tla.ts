@@ -1,11 +1,12 @@
 /**
- * The tla-ts model of `../src/intervalSet.ts`, run on the buggy copy here: every sequence of `insert(a, b)` calls
- * with bounds in 0..6, checked against a plain array of booleans.
+ * The tla-ts model of `../src/intervalSet.ts`, run on the buggy copy here: every sequence of `insert(a, b)` and
+ * `remove(a, b)` calls with bounds in 0..6, checked against a plain array
+ * of booleans.
  *
  * `npx tla src/intervalSet.tla.ts` searches every state those calls reach
  * (the sets of values in 0..5) and checks `matchesBitmap` in each.
  */
-import { contains, insertRange, valid, type Range } from "./intervalSet.ts";
+import { contains, insertRange, removeRange, valid, type Range } from "./intervalSet.ts";
 
 type Bound = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 const N = 6;
@@ -17,6 +18,13 @@ export const insert = (a: Bound, b: Bound) => {
   set = insertRange(set, a, b);
   const next = [...bits];
   for (let x = a; x < b; x++) next[x] = true;
+  bits = next;
+};
+
+export const remove = (a: Bound, b: Bound) => {
+  set = removeRange(set, a, b);
+  const next = [...bits];
+  for (let x = a; x < b; x++) next[x] = false;
   bits = next;
 };
 

@@ -112,6 +112,42 @@ function checks_insertRange(s: __P_insertRange[0], a: __P_insertRange[1], b: __P
 export function insertRange(...args: __P_insertRange): ReturnType<typeof __core.insertRange> {
   return __enforce("insertRange", args, checks_insertRange(...args), () => __core.insertRange(...args));
 }
+type __P_firstStartingFrom = Parameters<typeof __core.firstStartingFrom>;
+function checks_firstStartingFrom(s: __P_firstStartingFrom[0], i: __P_firstStartingFrom[1], _b: __P_firstStartingFrom[2]): __Check[] {
+  const __cs: __Check[] = [];
+  const __ok0 = ((i <= s.length));
+  __cs.push(__C("firstStartingFrom#0", "i <= s.length", __ok0, () => ({ "i": i, "s.length": s.length })));
+  if (!__ok0) return __cs;
+  return __cs;
+}
+export function firstStartingFrom(...args: __P_firstStartingFrom): ReturnType<typeof __core.firstStartingFrom> {
+  return __enforce("firstStartingFrom", args, checks_firstStartingFrom(...args), () => __core.firstStartingFrom(...args));
+}
+type __P_trim = Parameters<typeof __core.trim>;
+function checks_trim(s: __P_trim[0], i: __P_trim[1], j: __P_trim[2], _a: __P_trim[3], _b: __P_trim[4]): __Check[] {
+  const __cs: __Check[] = [];
+  const __ok0 = (((i <= j) && (j <= s.length)));
+  __cs.push(__C("trim#0", "i <= j && j <= s.length", __ok0, () => ({ "i": i, "j": j, "s.length": s.length })));
+  if (!__ok0) return __cs;
+  return __cs;
+}
+export function trim(...args: __P_trim): ReturnType<typeof __core.trim> {
+  return __enforce("trim", args, checks_trim(...args), () => __core.trim(...args));
+}
+type __P_removeRange = Parameters<typeof __core.removeRange>;
+function checks_removeRange(s: __P_removeRange[0], a: __P_removeRange[1], b: __P_removeRange[2]): __Check[] {
+  const __cs: __Check[] = [];
+  const __ok0 = (__core.valid(s));
+  __cs.push(__C("removeRange#0", "valid(s)", __ok0, () => ({ "valid(s)": __core.valid(s) })));
+  if (!__ok0) return __cs;
+  const __ok1 = ((__core.safeInt(a) && __core.safeInt(b)));
+  __cs.push(__C("removeRange#1", "safeInt(a) && safeInt(b)", __ok1, () => ({ "safeInt(a)": __core.safeInt(a), "safeInt(b)": __core.safeInt(b) })));
+  if (!__ok1) return __cs;
+  return __cs;
+}
+export function removeRange(...args: __P_removeRange): ReturnType<typeof __core.removeRange> {
+  return __enforce("removeRange", args, checks_removeRange(...args), () => __core.removeRange(...args));
+}
 
 export const can = {
   validFrom: (...args: __P_validFrom): boolean => __holds(checks_validFrom(...args)),
@@ -123,4 +159,7 @@ export const can = {
   firstEndingAtOrAfter: (...args: __P_firstEndingAtOrAfter): boolean => __holds(checks_firstEndingAtOrAfter(...args)),
   contains: (...args: __P_contains): boolean => __holds(checks_contains(...args)),
   insertRange: (...args: __P_insertRange): boolean => __holds(checks_insertRange(...args)),
+  firstStartingFrom: (...args: __P_firstStartingFrom): boolean => __holds(checks_firstStartingFrom(...args)),
+  trim: (...args: __P_trim): boolean => __holds(checks_trim(...args)),
+  removeRange: (...args: __P_removeRange): boolean => __holds(checks_removeRange(...args)),
 };

@@ -54,6 +54,25 @@ function safeInt(x: int): bool
   (((x == x) && (-9007199254740991 <= x)) && (x <= 9007199254740991))
 }
 
+function trim(s: seq<Range>, i: Index, j: Index, a: int, b: int): seq<Range>
+  requires (i <= j)
+  requires (j <= |s|)
+{
+  if (i >= j) then
+    []
+  else
+    var left := (if (s[i].lo < a) then [Range(s[i].lo, a)] else []);
+    var right := (if (b < s[(j - 1)].hi) then [Range(b, s[(j - 1)].hi)] else []);
+    (left + right)
+}
+
+lemma trim_ensures(s: seq<Range>, i: Index, j: Index, a: int, b: int)
+  requires (i <= j)
+  requires (j <= |s|)
+  ensures (trim(s, i, j, a, b) == trim(s, i, j, a, b))
+{
+}
+
 method firstEndingAtOrAfter(s: seq<Range>, x: int) returns (res: Index)
   requires valid(s)
   ensures (0 <= res)
@@ -124,4 +143,41 @@ method insertRange(s: seq<Range>, a: int, b: int) returns (res: seq<Range>)
     j := (j + 1);
   }
   return ((s[0..i] + [Range(lo, hi)]) + s[j..]);
+}
+
+method firstStartingFrom(s: seq<Range>, i: Index, b: int) returns (res: Index)
+  requires (i <= |s|)
+  ensures (i <= res)
+  ensures (res <= |s|)
+  ensures forall k: nat :: ((i <= k) ==> (k < res) ==> (s[k].lo < b))
+  ensures ((res < |s|) ==> (b <= s[res].lo))
+{
+  var j := i;
+  while ((j < |s|) && (s[j].lo < b))
+    invariant (i <= j)
+    invariant (j <= |s|)
+    invariant forall k: nat :: ((i <= k) ==> (k < j) ==> (s[k].lo < b))
+    decreases (|s| - j)
+  {
+    j := (j + 1);
+  }
+  return j;
+}
+
+method removeRange(s: seq<Range>, a: int, b: int) returns (res: seq<Range>)
+  requires valid(s)
+  requires safeInt(a)
+  requires safeInt(b)
+  ensures valid(res)
+  ensures forall x: int :: (mem(res, x) <==> (mem(s, x) && !(((a <= x) && (x < b)))))
+{
+  if (a >= b) {
+    return s;
+  }
+  var i_t2 := firstEndingAtOrAfter(s, a);
+  var i := i_t2;
+  var i_t3 := firstStartingFrom(s, i, b);
+  var j := i_t3;
+  var i_t4 := trim(s, i, j, a, b);
+  return ((s[0..i] + i_t4) + s[j..]);
 }

@@ -41,7 +41,7 @@ Each has planted bugs that must keep failing in CI.
 |---|---|---|---|---|---|---|---|---|
 | Guarantee | ✅ all inputs, kernel-checked | ✅ all inputs | ✅ all inputs (small functions only) | 🟡 all inputs, kernel-checked, but partial correctness: no termination | 🟡 all inputs, of an idealized model of JS | 🟡 all schedules within a bound | 🟡 all action sequences within a bound | ❌ sampled inputs |
 | Effort to first green | ❌ high | ✅ low on simple code, 🟡 on invariants | ❌ high, mostly the tool | ❌ high, the proof itself: about twice Lean's text on the functions, 1.5× on `IntervalSet` | 🟡 Lean high, Dafny moderate | ✅ low | ✅ low, no annotations | ✅ lowest |
-| Cost of a change | 🟡 more rounds, but local | ✅ local, few runs | n/a: no `IntervalSet` proof to change | 🟡 local, but more lines: `RemoveRange` in Go, 4 rounds to repair and 4 for the new proof | 🟡 `lsc regen` keeps the hand-written proof | ✅ none | ✅ none | ✅ none |
+| Cost of a change | 🟡 more rounds, but local | ✅ local, few runs | n/a: no `IntervalSet` proof to change | 🟡 local, but more lines: `RemoveRange` in Go, 4 rounds to repair and 4 for the new proof | 🟡 `removeRange` in TypeScript, ~16 min: a shared helper had to go (callers see only its contract); `lsc regen` kept the proof but not across a changed line | ✅ none | ✅ none | ✅ none |
 | Drift from the shipped code | ✅ regenerated and diffed in CI | ✅ none when the shipped file is annotated; ❌ in transcriptions | ✅ none | ✅ regenerated and diffed in CI | ✅ regenerated and diffed in CI | ✅ runs the shipped code | ✅ runs the shipped code | ✅ runs the shipped code |
 | Spec drift (a spec weakened by an edit; measured) | ✅ 4 of 4 with contract tests (0 of 4 before: two only because a tactic broke) | ✅ 4 of 4 with contract tests (1 of 4 before) | ✅ 4 of 4: spec checks call the function and prove its answer | ✅ 4 of 4 with contract tests (0 of 4 before: two only because a tactic broke) | ✅ 4 of 4 with contract tests (0 of 3 before) | n/a: no spec | ✅ 1 of 1 with wrong implementations (0 before) | ✅ 2 of 2 with wrong implementations (0 before) |
 | Idiomatic code | 🟡 4 of 12 Rust idioms as written | ✅ 9 of 12 | 🟡 | ✅ all the Go here as written (`append`, slicing, `min`, `max`, `sync.Mutex`), but for struct copies between two memory places | 🟡 pdd-kit's stricter rules refused it | ✅ | ✅ | ✅ |
@@ -94,14 +94,15 @@ Two things only the provers report, which can be a cost or a feature:
 `IntervalSet` gained `remove_range` after its proofs were done. The change
 was made as it would be without proofs: a shared helper (`splice`) was
 generalized. The Go version got the same change, with the same helpers,
-and its Perennial proof was repaired and extended.
+and its Perennial proof was repaired and extended; so did the TypeScript,
+with its LemmaScript proofs.
 
-| | Aeneas + Lean | Verus | Goose + Perennial (Go) |
-|---|---|---|---|
-| Existing proofs that broke | only where they used `splice`'s spec | the same | only `InsertRange`'s copy loops, which moved into `splice` |
-| Repair | ~175 lines, 2 build rounds | ~130 lines, 2 runs | ~230 lines, 4 rounds |
-| New proof | ~240 lines, ~14 rounds | ~140 lines, 3 runs | ~415 lines, 4 rounds |
-| Code reshaped for the tool | yes, a helper split out | no | no |
+| | Aeneas + Lean | Verus | Goose + Perennial (Go) | LemmaScript (Lean / Dafny) |
+|---|---|---|---|---|
+| Existing proofs that broke | only where they used `splice`'s spec | the same | only `InsertRange`'s copy loops, which moved into `splice` | `insertRange`'s, through `splice`, until it was undone |
+| Repair | ~175 lines, 2 build rounds | ~130 lines, 2 runs | ~230 lines, 4 rounds | none; two hand merges in Dafny |
+| New proof | ~240 lines, ~14 rounds | ~140 lines, 3 runs | ~415 lines, 4 rounds | Lean ~170 lines, ~9 rounds; Dafny ~70 lines, 2 runs |
+| Code reshaped for the tool | yes, a helper split out | no | no | yes, a shared helper inlined |
 
 What this shows, and what else was seen:
 - **Breakage is local in all three.** A change to a helper costs a re-proof

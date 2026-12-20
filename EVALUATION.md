@@ -129,15 +129,17 @@ existing helper `splice`, which put one merged range in place of
 `s[i..j]`, was generalized to put in a slice of 0, 1 or 2 ranges, and
 `insert_range` now passes it one. `remove_range` reuses the binary search,
 adds a linear scan for the end (`first_starting_from`) and a helper that
-cuts `[a, b)` out of the first and last range met (`trim`).
+cuts `[a, b)` out of the first and last range met (`trim`). The
+TypeScript got the same change later (task T4pdmf), with LemmaScript's
+Lean and Dafny proofs.
 
-| | Aeneas + Lean | Verus | Goose + Perennial (Go) |
-|---|---|---|---|
-| Existing proofs that broke | the last copy loop of `splice` (renamed, below) and the spec of `splice`; the list lemmas `getElem!_splice`, `length_splice`, `Valid.splice`, `Mem.splice`; `insert_range.spec` (a few lines) | `spliced`, `lemma_splice` (for `insert_range`), `lemma_spliced_index`, `lemma_splice_valid`, `lemma_splice_mem`; and the buggy copy in `verus/demo_interval_set.rs`, which shares the lemmas, had to take the new `splice` | the tail of `InsertRange`'s proof after its merge loop (its two copy loops, now in `splice`); the planted `InsertRange` of the demo, regenerated from the new proof |
-| Repair | ~175 lines rewritten, 2 build rounds | ~130 lines rewritten, 2 runs: one resource-limit timeout, fixed by a case split | ~230 lines (`splice`'s three copy loops, and its call) for the 133 they replace, 4 build rounds |
-| New proof for `remove_range` | ~240 lines, ~14 build rounds | ~140 lines of lemmas plus contracts and invariants on 3 functions, 3 runs: a misnamed spec, one missing `use_type_invariant` | ~415 lines: ~210 for the pure theorem (`remove_correct`), ~205 for the heap proofs of `firstStartingFrom`, `trim` and `RemoveRange`; 4 build rounds |
-| Agent time (wall clock) | ~4 min repair, ~9 min new | ~4 min in all | ~13 min in all, the Go change and its test included |
-| Code changed for the tool | `trim` became its own function (below) | none | none: `splice` and `trim` follow the Rust |
+| | Aeneas + Lean | Verus | Goose + Perennial (Go) | LemmaScript (Lean / Dafny, TypeScript) |
+|---|---|---|---|---|
+| Existing proofs that broke | the last copy loop of `splice` (renamed, below) and the spec of `splice`; the list lemmas `getElem!_splice`, `length_splice`, `Valid.splice`, `Mem.splice`; `insert_range.spec` (a few lines) | `spliced`, `lemma_splice` (for `insert_range`), `lemma_spliced_index`, `lemma_splice_valid`, `lemma_splice_mem`; and the buggy copy in `verus/demo_interval_set.rs`, which shares the lemmas, had to take the new `splice` | the tail of `InsertRange`'s proof after its merge loop (its two copy loops, now in `splice`); the planted `InsertRange` of the demo, regenerated from the new proof | with a shared `splice`: `insertRange` in Lean, which then knew nothing of `splice`'s result; in Dafny, `lsc regen` could not merge the changed `return`, twice |
+| Repair | ~175 lines rewritten, 2 build rounds | ~130 lines rewritten, 2 runs: one resource-limit timeout, fixed by a case split | ~230 lines (`splice`'s three copy loops, and its call) for the 133 they replace, 4 build rounds | none once `splice` was undone; two merge conflicts resolved by hand |
+| New proof for `remove_range` | ~240 lines, ~14 build rounds | ~140 lines of lemmas plus contracts and invariants on 3 functions, 3 runs: a misnamed spec, one missing `use_type_invariant` | ~415 lines: ~210 for the pure theorem (`remove_correct`), ~205 for the heap proofs of `firstStartingFrom`, `trim` and `RemoveRange`; 4 build rounds | Lean: ~170 lines (~90 of lemmas, ~80 of proof), ~9 rounds. Dafny: ~70 lines in `removeRange`'s body, 2 runs |
+| Agent time (wall clock) | ~4 min repair, ~9 min new | ~4 min in all | ~13 min in all, the Go change and its test included | ~16 min in all, the TypeScript, both proofs, the tests and the tla-ts model |
+| Code changed for the tool | `trim` became its own function (below) | none | none: `splice` and `trim` follow the Rust | `splice` not shared; `trim` states its own result (below) |
 
 - **A change to a shared helper costs a re-proof of the helper, not of its
   callers.** Generalizing `splice` broke `insert_range`'s proof in both
@@ -170,6 +172,28 @@ cuts `[a, b)` out of the first and last range met (`trim`).
   indices, it needs no index arithmetic. The heap proofs took three
   rounds, for Perennial's specs of `append` and slice literals, and for
   the `nil` slice that `var mid []Range` starts as.
+- **In LemmaScript a helper is known only by its contract.** Called from a
+  method, even a pure helper is a method call, and the caller gets its
+  `ensures`, not its body. The shared `splice`, a one-line spread with no
+  contract, left `insertRange`'s Lean proof knowing nothing of its result.
+  So `splice` was undone: each function writes its own spread, which
+  `lsc` translates inline. `trim` got the contract
+  `\result === trim(s, i, j, a, b)`, which names its own pure mirror and
+  lets the Lean proof unfold it. In Dafny, where a pure helper is a
+  `function` and its body is visible, `splice` had been fine.
+- **The Lean proof is two general lemmas and a straight line.** One gives
+  the index form of `s[..i] ++ mid ++ s[j..]` for any `mid`; one says what
+  `trim` keeps, by cases on its two `if`s. `removeRange`'s proof then
+  splits only on where an index falls. As in the Aeneas proof, `omega`
+  needed care: it failed with an internal type error until the long
+  `Pure.trim …` term was generalized to a variable and unrelated
+  hypotheses were cleared.
+- **Dafny again cost less.** The same case analysis, written as
+  `assert`s on which piece an index falls in, verified on the second run,
+  and its new lines are about half Lean's. `lsc regen`, which keeps the
+  hand-written lines through a regeneration, refused a changed generated
+  line next to them: both conflicts (the old `return` in `insertRange`
+  and in `removeRange`) needed a hand merge.
 - **The time is an agent's, not a person's.** Both proofs were written by
   the same agent that wrote the code, in one sitting, with the existing
   `insert_range` proofs as a pattern. A person new to either tool would
@@ -582,9 +606,10 @@ the same the other way for `head`. Two variants have a planted bug:
 ## TypeScript: LemmaScript, pdd-kit and tla-ts
 
 `ts/src/intervalSet.ts` is the interval set in TypeScript: `contains`
-(a binary search) and `insertRange`, written as idiomatic, immutable
-TypeScript (`insertRange` returns `[...s.slice(0, i), {lo, hi}, ...s.slice(j)]`).
-`remove_range` was not ported. The ranges are numbers, and the specs
+(a binary search), `insertRange` and `removeRange`, written as idiomatic,
+immutable TypeScript (`insertRange` returns
+`[...s.slice(0, i), {lo, hi}, ...s.slice(j)]`). `removeRange` was ported
+later, to measure a change (below). The ranges are numbers, and the specs
 (`valid`, `mem`) are ordinary recursive TypeScript functions, which the
 contracts name and the tests run. Three tools check this one file:
 
@@ -606,15 +631,15 @@ contracts name and the tests run. Three tools check this one file:
   into TLA+ and model-checks it with its own port of TLC. Exported
   functions are the actions, exported boolean functions the invariants.
   `intervalSet.tla.ts` imports the real code and compares it with an
-  array of booleans after every sequence of `insert(a, b)` with bounds in
-  0..6.
+  array of booleans after every sequence of `insert(a, b)` and
+  `remove(a, b)` with bounds in 0..6.
 
 | | LemmaScript (Lean) | LemmaScript (Dafny) | pdd-kit | tla-ts |
 |---|---|---|---|---|
-| Result | proved: `valid` is kept, `insertRange` adds exactly `[a, b)`, `contains` is exactly membership | proved: the same contracts | **refused** the unit, so it would stay "a trusted boundary with tests" | no violation in any of the 64 reachable sets |
-| What it covers | integer bounds, any number of ranges, in LemmaScript's model of JavaScript (below) | the same; Dafny also checks every array read is in range | — | bounds 0..6, every order of inserts, real JavaScript semantics |
-| Hand-written | 25 `//@` lines in the TypeScript; ~100 lines of Lean lemmas and ~165 of proof | the same `//@` lines, a 3-line helper (below), ~67 lines of Dafny: 5 short lemmas and the membership witnesses | — | an 18-line model, no proof |
-| Check time | ~20 s from clean with Mathlib cached, ~2 s after a change | ~3 s | ~10 s for its report | ~4 s |
+| Result | proved: `valid` is kept, `insertRange` adds exactly `[a, b)`, `removeRange` removes exactly `[a, b)`, `contains` is exactly membership | proved: the same contracts | **refused** the unit, so it would stay "a trusted boundary with tests" | no violation in any of the 64 reachable sets |
+| What it covers | integer bounds, any number of ranges, in LemmaScript's model of JavaScript (below) | the same; Dafny also checks every array read is in range | — | bounds 0..6, every order of inserts and removes, real JavaScript semantics |
+| Hand-written | 40 `//@` lines in the TypeScript; ~190 lines of Lean lemmas and ~250 of proof (~100 and ~165 before `removeRange`) | the same `//@` lines, a 3-line helper (below), ~140 lines of Dafny: 5 short lemmas, the membership witnesses, and `removeRange`'s case analysis (~67 before) | — | a 24-line model, no proof |
+| Check time | ~20 s from clean with Mathlib cached, ~2 s after a change | ~8 s (~3 s before `removeRange`) | ~10 s for its report | ~7 s |
 | Planted bug (a range touching on the right is not merged) | found: the proof breaks where it must show the next range starts after `b` | found: one error, at the same step (`ValidFromIntro`'s precondition) | — | found: a two-step trace, `insert(1,2)` then `insert(0,1)` |
 | Trusted | `lsc`'s translation and its model of JavaScript, Velvet's VC generator, the Lean kernel | `lsc`'s translation and model, Dafny, Boogie and Z3 | as LemmaScript, minus what its checks exclude | the TypeScript → TLA+ translation, the TLC port, the bounds |
 

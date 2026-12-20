@@ -117,3 +117,44 @@ export function insertRange(s: Range[], a: number, b: number): Range[] {
   }
   return [...s.slice(0, i), { lo, hi }, ...s.slice(j)];
 }
+
+/** The index of the first range from `i` on that starts at or after `b`, or `s.length`. */
+export function firstStartingFrom(s: Range[], i: Index, b: number): Index {
+  //@ requires i <= s.length
+  //@ ensures i <= \result && \result <= s.length
+  //@ ensures forall(k: nat, i <= k && k < \result ==> s[k].lo < b)
+  //@ ensures \result < s.length ==> b <= s[\result].lo
+  let j: Index = i;
+  while (j < s.length && s[j].lo < b) {
+    //@ invariant i <= j && j <= s.length
+    //@ invariant forall(k: nat, i <= k && k < j ==> s[k].lo < b)
+    //@ decreases s.length - j
+    j++;
+  }
+  return j;
+}
+
+/**
+ * What is left of `s[i..j]` once `[a, b)` is cut out: the part of the first
+ * range below `a`, and the part of the last range from `b` on.
+ */
+export function trim(s: Range[], i: Index, j: Index, a: number, b: number): Range[] {
+  //@ requires i <= j && j <= s.length
+  //@ ensures \result === trim(s, i, j, a, b)
+  if (i >= j) return [];
+  const left: Range[] = s[i].lo < a ? [{ lo: s[i].lo, hi: a }] : [];
+  const right: Range[] = b < s[j - 1].hi ? [{ lo: b, hi: s[j - 1].hi }] : [];
+  return [...left, ...right];
+}
+
+/** Removes every value of `[a, b)`: cuts it out of the ranges it overlaps. */
+export function removeRange(s: Range[], a: number, b: number): Range[] {
+  //@ requires valid(s)
+  //@ requires safeInt(a) && safeInt(b)
+  //@ ensures valid(\result)
+  //@ ensures forall(x, mem(\result, x) <==> (mem(s, x) && !(a <= x && x < b)))
+  if (a >= b) return s;
+  const i: Index = firstEndingAtOrAfter(s, a);
+  const j: Index = firstStartingFrom(s, i, b);
+  return [...s.slice(0, i), ...trim(s, i, j, a, b), ...s.slice(j)];
+}

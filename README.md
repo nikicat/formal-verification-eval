@@ -448,8 +448,8 @@ Aeneas cannot translate the queue. See [EVALUATION.md](EVALUATION.md).
 
 ## TypeScript
 
-`ts/src/intervalSet.ts` is the interval set's `contains` and `insertRange`
-in TypeScript, checked by two tools:
+`ts/src/intervalSet.ts` is the interval set's `contains`, `insertRange` and
+`removeRange` in TypeScript, checked by two tools:
 - **[LemmaScript](https://github.com/midspiral/LemmaScript)**, the
   TypeScript backend of [pdd-kit](https://github.com/githubnext/pdd-kit):
   the contracts are `//@` comments in the TypeScript. `lsc gen
@@ -462,7 +462,8 @@ in TypeScript, checked by two tools:
   checked by Dafny 4.11.
 - **[tla-ts](https://github.com/aidenybai/tla-ts)**:
   `intervalSet.tla.ts` imports the real code and model-checks every
-  sequence of inserts with bounds in 0..6 against an array of booleans.
+  sequence of inserts and removes with bounds in 0..6 against an array of
+  booleans.
 
 `ts/demo/` is a copy with the bug of `demo/src/interval_set.rs`: tla-ts
 finds it in two steps, and the proof of `src/` breaks on it at the same
