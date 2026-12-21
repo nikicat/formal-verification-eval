@@ -594,6 +594,8 @@ idioms/src/rewritten.rs          the loop versions a tool needed instead
 idioms/charon.args               the items Charon extracts for Lean
 lean/Idioms/Spec.lean            the Lean proofs of what Aeneas extracts
 pbt/properties.rs                the specs as proptest properties, with two generators each
+pbt/blind.rs                     proptest properties written blind, from pbt/blind-spec.md alone (go/pbt/blind.go, ts/src/blind.check.ts)
+pbt/blind-spec.md                the spec sheet the blind properties were written from; pbt/blind-notes.md, their author's notes
 tests/pbt.rs                     runs them against the fixed crate
 demo/examples/pbt.rs             runs them against the planted bugs, and reports
 lean/PlaygroundBuggy/Plausible.lean  the same checks with Plausible, on the extracted buggy Lean

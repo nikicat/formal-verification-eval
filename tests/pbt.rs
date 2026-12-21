@@ -1,5 +1,5 @@
-//! The properties in `pbt/properties.rs`, against the fixed crate: every one
-//! must hold, with both generators. And the `isqrt` property against wrong
+//! The properties in `pbt/properties.rs` and `pbt/blind.rs`, against the
+//! fixed crate: every one must hold, with every generator. And the `isqrt` property against wrong
 //! implementations, each of which it must reject: a property, like a spec,
 //! can be weakened by an edit and still pass on correct code, and only
 //! wrong code shows that it got weaker (see EVALUATION.md, "Spec drift,
@@ -8,10 +8,11 @@
 use playground as sut;
 
 include!("../pbt/properties.rs");
+include!("../pbt/blind.rs");
 
 #[test]
 fn all_properties_hold() {
-    for c in checks() {
+    for c in checks().into_iter().chain(blind_checks()) {
         let run = c.run(2_000, 1);
         assert!(run.shrunk.is_none(), "{} ({}): {}", c.function, c.generator, run.shrunk.unwrap());
     }

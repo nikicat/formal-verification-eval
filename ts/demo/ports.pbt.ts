@@ -22,6 +22,7 @@ import * as buggySet from "./intervalSet.ts";
 import { anyEnd, intervalSetCorrect, smallEnd } from "../src/intervalSet.check.ts";
 import * as buggyPump from "./pump.ts";
 import { featureTests, pumpCorrect } from "../src/pump.check.ts";
+import { blindBarrett, blindBst, blindIntervalSet, blindIsqrt, blindMontgomery, blindPump } from "../src/blind.check.ts";
 
 const RUNS = 20;
 
@@ -54,6 +55,16 @@ const setSmall = runs("interval set, touching ranges not merged, ends below 32",
 const pump = runs("pump, the mode key in the middle of an entry", () => pumpCorrect(buggyPump));
 const pumpFeatures = featureTests(buggyPump);
 console.log(`pump: the feature tests ${pumpFeatures.length ? `fail: ${pumpFeatures.join(", ")}` : "all pass"}`);
+
+// The blind properties (task Tgar6), written from the specs alone by an
+// agent that saw neither the bugs nor the generators above, with the same
+// budgets. Reported, not checked.
+runs("blind: isqrt", () => blindIsqrt(buggy));
+runs("blind: Barrett", () => blindBarrett(buggy));
+runs("blind: Montgomery", () => blindMontgomery(buggy));
+runs("blind: BST", () => blindBst(buggyBst));
+runs("blind: interval set", () => blindIntervalSet(buggySet), 10_000);
+runs("blind: pump", () => blindPump(buggyPump));
 
 // fast-check's generators favour small values and repeats, so even over
 // all of u32 the BST's and the interval set's bugs are often found: those

@@ -1,4 +1,5 @@
-//! The properties in `../pbt/properties.rs`, against the planted bugs:
+//! The properties in `../pbt/properties.rs` and `../pbt/blind.rs`, against
+//! the planted bugs:
 //! for each property and generator, how many of `SEEDS` independent runs of
 //! up to `CASES` cases find a failure, the median number of cases to the
 //! first one, and one counterexample after shrinking.
@@ -8,6 +9,7 @@
 use playground_buggy as sut;
 
 include!("../../pbt/properties.rs");
+include!("../../pbt/blind.rs");
 
 const SEEDS: u64 = 20;
 const CASES: u32 = 10_000;
@@ -17,7 +19,7 @@ fn main() {
     std::panic::set_hook(Box::new(|_| {}));
     println!("| Function | Generator | Runs that fail | Median cases to failure | Shrunk counterexample | Kinds of failure seen | Time |");
     println!("|---|---|---|---|---|---|---|");
-    for c in checks() {
+    for c in checks().into_iter().chain(blind_checks()) {
         let start = std::time::Instant::now();
         let runs: Vec<Run> = (0..SEEDS).map(|s| c.run(CASES, s)).collect();
         let mut firsts: Vec<u64> = runs.iter().filter_map(|r| r.first_failure).collect();

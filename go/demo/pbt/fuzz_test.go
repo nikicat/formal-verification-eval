@@ -20,3 +20,6 @@ func FuzzLowerBoundPlain(f *testing.F)     { fuzz(f, "LowerBound/plain") }
 func FuzzLowerBoundInformed(f *testing.F)  { fuzz(f, "LowerBound/informed") }
 func FuzzIntervalSetPlain(f *testing.F)    { fuzz(f, "IntervalSet/plain") }
 func FuzzIntervalSetInformed(f *testing.F) { fuzz(f, "IntervalSet/informed") }
+func FuzzIsqrtBlind(f *testing.F)          { fuzz(f, "Isqrt/blind") }
+func FuzzLowerBoundBlind(f *testing.F)     { fuzz(f, "LowerBound/blind") }
+func FuzzIntervalSetBlind(f *testing.F)    { fuzz(f, "IntervalSet/blind") }

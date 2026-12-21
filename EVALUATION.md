@@ -1192,9 +1192,11 @@ proptest counts the two as separate kinds of failure; Plausible shows one.
   with, and the bug does not show for them, the same blind spot as the
   hand-written unit test in `demo/src/montgomery.rs`. The unplanted
   `isqrt` overflow shows only with `u32::MAX` among the edge values.
-- **This is a best case for PBT.** The generators were written knowing
-  where the bugs are. A proof needs no such knowledge: the Lean and Verus
-  attempts failed at each bug, including the one nobody planted.
+- **The informed generators were written knowing where the bugs are.**
+  Generators written blind, from the specs alone, did as well or better
+  (below, "Generators written blind"). A proof needs no generator at all:
+  the Lean and Verus attempts failed at each bug, including the one
+  nobody planted.
 - **Cost.** The properties and generators are ~100 lines of Rust, about an
   hour with the specs already written; the Lean checks are ~80 lines.
   The proofs of the same functions are several hundred lines and days.
@@ -1294,6 +1296,81 @@ each, against the planted bug of `ts/demo/intervalSet.ts`.
   ranges touch, and here half the operations are removes. A property
   that covers more of the API catches each single bug later.
 - **Cost.** 37 lines; ~35 s for the 40 runs of the demo.
+
+### Generators written blind
+
+The informed generators above were written knowing the planted bugs. To
+measure what that knowledge was worth (task Tgar6), a fresh agent wrote
+properties and generators in all three languages from a spec sheet alone
+(`pbt/blind-spec.md`): each function's contract and signatures, no
+code, no `demo/`, no proofs, no existing properties. It worked in a
+sandbox with stubs that only compile, and harness files with every hint
+removed. Its files are `pbt/blind.rs`, `go/pbt/blind.go` and
+`ts/src/blind.check.ts`, with its own notes in `pbt/blind-notes.md`. The
+same drivers then ran them as a third generator, `blind`, with the same
+budgets: 20 runs, 10 000 cases each (100 in TypeScript, but for the
+interval set).
+
+| Bug | Informed | Blind |
+|---|---|---|
+| Rust `isqrt`: `mid * mid` overflows | 20/20 (1) | 20/20 (1) |
+| Rust `isqrt`: `hi - lo + 1` at `u32::MAX` (not planted) | found | **missed** |
+| Rust `lower_bound`: both bugs | found | found |
+| Rust Barrett | 20/20 (3) | 20/20 (2) |
+| Rust Montgomery | **0/20** (NTT primes) | 20/20 (2) |
+| Rust `IntervalSet` | 20/20 (22) | 20/20 (16) |
+| Rust BST | 20/20 (1) | 20/20 (1) |
+| Go `Isqrt`, `LowerBound`, `IntervalSet` (rapid) | 20/20 each (3, 4, 21) | 20/20 each (2, 3, 12) |
+| Go, the same with the fuzzer | 20/20, 15/20, 14/20 | 19/20, 9/20, 3/20 |
+| TypeScript `isqrt` (a hang) | 20/20 (1) | 20/20 (1) |
+| TypeScript Barrett | 20/20 (6) | 20/20 (1) |
+| TypeScript Montgomery | **0/20** (NTT moduli) | 20/20 (3) |
+| TypeScript BST | 20/20 (1) | 20/20 (6) |
+| TypeScript interval set | 20/20 (59) | 20/20 (46) |
+| TypeScript pump | 20/20 (3) | 20/20 (1) |
+
+Medians of cases to the first failure in brackets. Proptest finds 7 of 8
+bugs with either generator, a different one missed each time; rapid and
+fast-check find every bug blind.
+
+- **Knowing the bugs was worth nothing here; knowing the domain was.**
+  The blind generators lean on what a careful tester knows about each
+  kind of function: 0 and the top of `u32`, powers of two ± 2, perfect
+  squares ± 1, multiples of `q`, values near `q·2^32`, endpoints drawn
+  close together so that ranges touch, sorted keys for degenerate trees,
+  and digit runs across mode switches. That covers the informed
+  generators' knowledge without their blind spot. The informed ones drew
+  Montgomery's moduli from the NTT primes, the moduli the code is used
+  with, and those hide the bug; the blind ones drew any odd modulus.
+- **Exact oracles find more than the property the bug breaks.** The blind
+  properties check every clause of the contract against an exact answer
+  in a wider type: Barrett's `barrettM(q)` against `⌊2^32/q⌋` (found in
+  the first case), Montgomery's `qinv` against `q·qinv ≡ −1`, the
+  interval set's ranges against the canonical ranges of a model, the
+  pump step by step against a model of the reducer.
+- **Its miss is the bug nobody planted.** The blind `isqrt` generator
+  includes the top of `u32`, but in every run the planted overflow fails
+  first, and shrinking stays on it; the informed generator's edges hit
+  `u32::MAX` directly.
+- **The spec sheet had to be right, and it was not.** The first Go
+  property failed on the fixed code: it inserted `[0, 0)`, which the sheet
+  said adds nothing, but the Go `InsertRange` requires `a < b`. The sheet
+  was corrected and the agent changed only its generator. The other
+  properties held on the fixed code as first written. Moving the files
+  in took one mechanical change: the sandbox's stub `Range` derived
+  `Debug` and the real one does not.
+- **Cost.** ~7 minutes of agent time for ~880 lines (Rust 300, Go 230,
+  TypeScript 350), about three times the informed properties, mostly in
+  the models and the edge-case generators. The blind agent also wrote
+  reference implementations in its sandbox, planted bugs of its own to
+  check that its properties caught them, and deleted them. Running is
+  slower: its Rust Montgomery check takes ~6 min for 20 runs, against
+  ~12 s, shrinking a large `u64`.
+- **A blind agent is still not a blind person.** It knows the classic
+  bugs of each kind of code (two of the bugs it planted for itself, a
+  touching range and a stale unit on a mode switch, are the planted ones
+  here). So this measures a strong tester without inside knowledge, not
+  a tester without experience.
 
 ## Spec drift, measured
 
