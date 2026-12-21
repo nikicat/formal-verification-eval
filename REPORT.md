@@ -41,10 +41,10 @@ Each has planted bugs that must keep failing in CI.
 |---|---|---|---|---|---|---|---|---|
 | Guarantee | ✅ all inputs, kernel-checked | ✅ all inputs | ✅ all inputs (small functions only) | 🟡 all inputs, kernel-checked, but partial correctness: no termination | 🟡 all inputs, of an idealized model of JS | 🟡 all schedules within a bound | 🟡 all action sequences within a bound | ❌ sampled inputs |
 | Effort to first green | ❌ high | ✅ low on simple code, 🟡 on invariants | ❌ high, mostly the tool | ❌ high, the proof itself: about twice Lean's text on the functions, 1.5× on `IntervalSet` | 🟡 Lean high, Dafny moderate | ✅ low | ✅ low, no annotations | ✅ lowest |
-| Cost of a change | 🟡 more rounds, but local | ✅ local, few runs | n/a: no `IntervalSet` proof to change | 🟡 local, but more lines: `RemoveRange` in Go, 4 rounds to repair and 4 for the new proof | 🟡 `lsc regen` keeps the hand-written proof | ✅ none | ✅ none | ✅ none |
+| Cost of a change | 🟡 more rounds, but local | ✅ local, few runs | n/a: no `IntervalSet` proof to change | 🟡 local, but more lines: `RemoveRange` in Go, 4 rounds to repair and 4 for the new proof | 🟡 `removeRange` in TypeScript, ~16 min: a shared helper had to go (callers see only its contract); `lsc regen` kept the proof but not across a changed line | ✅ none | ✅ none | ✅ none |
 | Drift from the shipped code | ✅ regenerated and diffed in CI | ✅ none when the shipped file is annotated; ❌ in transcriptions | ✅ none | ✅ regenerated and diffed in CI | ✅ regenerated and diffed in CI | ✅ runs the shipped code | ✅ runs the shipped code | ✅ runs the shipped code |
-| Spec drift (a spec weakened by an edit; measured) | ✅ 4 of 4 with contract tests (0 of 4 before: two only because a tactic broke) | ✅ 4 of 4 with contract tests (1 of 4 before) | ✅ 4 of 4: spec checks call the function and prove its answer | ✅ 4 of 4 with contract tests (0 of 4 before: two only because a tactic broke) | ❌ 0 of 3 | n/a: no spec | ✅ 1 of 1 with wrong implementations (0 before) | ✅ 2 of 2 with wrong implementations (0 before) |
-| Idiomatic code | 🟡 4 of 12 Rust idioms as written | ✅ 9 of 12 | 🟡 | ✅ all the Go here as written (`append`, slicing, `min`, `max`, `sync.Mutex`), but for struct copies between two memory places | 🟡 pdd-kit's stricter rules refused it | ✅ | ✅ | ✅ |
+| Spec drift (a spec weakened by an edit; measured) | ✅ 4 of 4 with contract tests (0 of 4 before: two only because a tactic broke) | ✅ 4 of 4 with contract tests (1 of 4 before) | ✅ 4 of 4: spec checks call the function and prove its answer | ✅ 4 of 4 with contract tests (0 of 4 before: two only because a tactic broke) | ✅ 4 of 4 with contract tests (0 of 3 before) | n/a: no spec | ✅ 1 of 1 with wrong implementations (0 before) | ✅ 2 of 2 with wrong implementations (0 before) |
+| Idiomatic code | 🟡 4 of 12 Rust idioms as written | ✅ 9 of 12 | 🟡 | ✅ all the Go here as written (`append`, slicing, `min`, `max`, `sync.Mutex`), but for struct copies between two memory places | 🟡 pdd-kit's stricter rules refused it; it took a 21-line rewrite, mostly guards that never fire | ✅ | ✅ | ✅ |
 | Deep math (modular, `ZMod`) | ✅ | 🟡 sliced for Z3 | 🟡 Barrett and Montgomery, every congruence a written-out multiplier; a false goal spins until a time limit | 🟡 Barrett and Montgomery in core Lean: no `ZMod`; `grind` checks each ring identity, divisibility by written-out witnesses; a false goal fails at once | 🟡 Montgomery in `bigint`, Dafny: ~130 hand-written lines, each congruence a written-out multiplier | ❌ | ❌ | 🟡 finds bugs, proves nothing |
 | Concurrency, locks | ❌ single-threaded model | ✅ | ✅ | ✅ | ❌ | ✅ | 🟡 steps split by hand | ❌ |
 | Async code (races at `await`) | ❌ no `async`: Charon drops coroutines, Aeneas emits no functions | 🟡 `async fn` and `.await` verify, as sequential code; the races only in a threaded transcription, with ghost tokens per handler (two handlers) | n/a: Go has goroutines, not `await` (see locks) | n/a, as for Gobra | ❌ rejects `await` | 🟡 the same service with threads for handlers: every interleaving of the real code, 0.4 s; not the async runtime itself | 🟡 skips async functions: a hand-written step model | ✅ fast-check's scheduler, on the real code (random, not exhaustive) |
@@ -75,6 +75,7 @@ not say "false" rather than "too hard"; a counterexample does.
 | **Lost update between transactions** (naive SQL `reserve` at read committed) | n/a: no model of a database | n/a: no model of a database | n/a: no database | ✅ in a model of the isolation levels | ✅ fast-check's scheduler on real Postgres, within ~4 cases |
 | **Write skew** (a per-customer quota under snapshot isolation, Postgres's repeatable read) | n/a: no model of a database | n/a: no model of a database | n/a: no database | ✅ in the model | ✅ on real Postgres, within ~2–17 cases |
 | **Hang, non-termination** (`Isqrt(MaxUint32)` in Go wraps and loops) | ✅ Gobra, as the overflow behind it; Verus and Lean also prove termination. ❌ Perennial: its triples are partial correctness, and it proves the hanging call with the postcondition `False` | ✅ `decreases` fails (TypeScript port: midpoint rounded down) | n/a: loom explores thread schedules; on sequential code it is one test | ✅ "a loop never ends": it detects the repeated state, no timeout | 🟡 only with timeouts, and a hung goroutine cannot be stopped |
+| **Mode confusion** (a pump keypad: `mode` mid-entry leaves the old unit on the display) | not tried | not tried | n/a: no threads | ✅ a 3-state trace, `digit`, `mode` | ✅ 20 of 20 runs, ~3 cases; the feature tests pass |
 | **Input outside the model** (`0.5`, `2**53`, `NaN` in TypeScript) | n/a | ❌ proves a `NaN`-breakable `insertRange` and a `number` Montgomery that is wrong for half of all inputs; `lsc guard` rejects them only once a contract states `safeInt` | n/a | 🟡 real semantics, if the bounds include them | 🟡 the `number` Montgomery at once; `NaN` only from a generator of doubles |
 | **Wrong spec** (the spec does not say what was meant) | ❌ no tool catches it | ❌ | ❌ | ❌ | 🟡 a second, independent statement of intent |
 
@@ -93,14 +94,15 @@ Two things only the provers report, which can be a cost or a feature:
 `IntervalSet` gained `remove_range` after its proofs were done. The change
 was made as it would be without proofs: a shared helper (`splice`) was
 generalized. The Go version got the same change, with the same helpers,
-and its Perennial proof was repaired and extended.
+and its Perennial proof was repaired and extended; so did the TypeScript,
+with its LemmaScript proofs.
 
-| | Aeneas + Lean | Verus | Goose + Perennial (Go) |
-|---|---|---|---|
-| Existing proofs that broke | only where they used `splice`'s spec | the same | only `InsertRange`'s copy loops, which moved into `splice` |
-| Repair | ~175 lines, 2 build rounds | ~130 lines, 2 runs | ~230 lines, 4 rounds |
-| New proof | ~240 lines, ~14 rounds | ~140 lines, 3 runs | ~415 lines, 4 rounds |
-| Code reshaped for the tool | yes, a helper split out | no | no |
+| | Aeneas + Lean | Verus | Goose + Perennial (Go) | LemmaScript (Lean / Dafny) |
+|---|---|---|---|---|
+| Existing proofs that broke | only where they used `splice`'s spec | the same | only `InsertRange`'s copy loops, which moved into `splice` | `insertRange`'s, through `splice`, until it was undone |
+| Repair | ~175 lines, 2 build rounds | ~130 lines, 2 runs | ~230 lines, 4 rounds | none; two hand merges in Dafny |
+| New proof | ~240 lines, ~14 rounds | ~140 lines, 3 runs | ~415 lines, 4 rounds | Lean ~170 lines, ~9 rounds; Dafny ~70 lines, 2 runs |
+| Code reshaped for the tool | yes, a helper split out | no | no | yes, a shared helper inlined |
 
 What this shows, and what else was seen:
 - **Breakage is local in all three.** A change to a helper costs a re-proof
@@ -148,7 +150,7 @@ What this shows, and what else was seen:
 | **Generated model is stale** | Aeneas's `Funs.lean`, LemmaScript's `.def.lean` and `.dfy.gen` | CI regenerates and diffs against the checked-in copy (`make check-fresh`, `make ts`). |
 | **The tool's model of the library or the language** | Aeneas's `Vec::insert` is stricter than Rust's; vstd's `count` is too weak to use; LemmaScript's `number`, array reads and objects are not JavaScript's | Not caught by any check. Known only by reading the model, and recorded in EVALUATION.md. |
 | **Escape hatches** | `sorry`, `assume`, `external_body`, `trusted`, `{:axiom}`, … | `make check-trusted` rejects them in all verified code, in all languages. |
-| **Spec drift** | The spec no longer says what was meant | Measured with `scripts/spec-mutations.py` (22 weakenings across eight tools; see EVALUATION.md, "Spec drift, measured"). Caught only by a spec check that calls the function and proves its exact answer from the contract: Gobra's `specTestIsqrt` caught all four weakenings. Lean's and Verus's checks restated the formula and caught none of `isqrt`'s three; with such contract tests added (about 75 lines), they catch all eight. Perennial's contract tests (~90 lines) catch its four. A shared definition (`is_lower_bound`) is also caught by its uniqueness check. LemmaScript's `lsc regen` merges an added precondition silently. A PBT property or tla-ts invariant is the spec and only runs against correct code, so a weaker one passes; run against a few wrong implementations it must reject, it catches the weakening. |
+| **Spec drift** | The spec no longer says what was meant | Measured with `scripts/spec-mutations.py` (23 weakenings across eight tools; see EVALUATION.md, "Spec drift, measured"). Caught only by a spec check that calls the function and proves its exact answer from the contract: Gobra's `specTestIsqrt` caught all four weakenings. Lean's and Verus's checks restated the formula and caught none of `isqrt`'s three; with such contract tests added (about 75 lines), they catch all eight. Perennial's contract tests (~90 lines) catch its four, LemmaScript's (~20 lines, in a file that imports `isqrt` and so sees only its contract) its three. A shared definition (`is_lower_bound`) is also caught by its uniqueness check. Without contract tests, LemmaScript's `lsc regen` merges an added precondition silently. A PBT property or tla-ts invariant is the spec and only runs against correct code, so a weaker one passes; run against a few wrong implementations it must reject, it catches the weakening. |
 
 ## Applicability: which approach fits which code
 
@@ -164,8 +166,8 @@ What this shows, and what else was seen:
 | Shared state behind locks | Verus, Gobra, Perennial | All three reject the race that `go test -race` and tests miss. |
 | Lock-free code, memory orderings | loom | No verifier tried here can state a memory ordering. loom is exhaustive, but only for the scenario it is given. |
 | Async TypeScript over shared entities | fast-check's scheduler, plus a tla-ts step model where exhaustiveness is worth a second copy | No verifier tried accepts `await`. Ordinary tests missed both races; the scheduler found them in a few cases on the real code. Prove only the pure core, in its own module. |
-| Transactions on a shared database | fast-check's scheduler against the real database, per isolation level; a model of the isolation levels for an exhaustive search | Both found lost updates at read committed and write skew at repeatable read, and nothing at serializable or with row locks. The model also models the database: its serializable level is not Postgres's. State the isolation level each transaction needs. |
-| State machines, reducers, protocols in TypeScript | tla-ts | No annotations, runs the real code, gives a minimal trace. Bounds are small by default. |
+| Transactions on a shared database | fast-check's scheduler against the real database, per isolation level; a model of the isolation levels for an exhaustive search | Both found lost updates at read committed and write skew at repeatable read, and nothing at serializable or with row locks. The model also models the database, so check it against the database statement by statement: that found it taking snapshots at `begin`, not at the first statement, though all its verdicts were right. Its serializable level is not Postgres's; SSI aborted more, not less. State the isolation level each transaction needs. |
+| State machines, reducers, protocols in TypeScript | tla-ts | No annotations, runs the real code, gives a minimal trace. Bounds are small by default, and must be: a pump keypad's state space ran for over 10 minutes until the model allowed only two digits. Its mode-confusion bug, missed by feature tests, came out in a 3-state trace, and fast-check found it as fast. |
 | TypeScript that must be correct for all inputs | LemmaScript, with care | Contracts sit in the TypeScript, but the proof is about integers and plain objects; guard the inputs at run time. |
 | Go beyond small functions | Goose + Perennial | It verified `IntervalSet`, a slice of structs with invariants, which Gobra could not, with Lean's and Verus's specs; at about 1.5× Lean's proof text. Its triples do not prove termination. |
 
@@ -204,7 +206,9 @@ whose correctness is not a property of the code alone.
     proves an idealized JavaScript. With Dafny, its proof was a quarter
     the length of its Lean proof.
   - **pdd-kit** adds checks that close the model gaps, but refuses
-    idiomatic code, and it is heavy to run.
+    idiomatic code, and it is heavy to run. Its trust gate passed once the
+    code carried guards that never fire, to satisfy rules that are
+    syntactic.
   - **For async code over shared state**, nothing verifies the code as
     written. fast-check's scheduler finds races at `await`s on the real
     code, in a few cases each. A tla-ts model of the protocol, one step

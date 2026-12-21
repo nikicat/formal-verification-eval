@@ -73,6 +73,7 @@ export function wrap(a: bigint): bigint {
 
 /** One step of Newton's iteration for the inverse of `q` modulo 2^32. */
 export function newtonStep(q: bigint, x: bigint): bigint {
+  //@ inline-ensures
   //@ requires 0n < q && q < r32() && 0n <= x && x < r32()
   //@ ensures 0n <= \result && \result < r32()
   return wrap(x * (r32() + 2n - wrap(q * x)));

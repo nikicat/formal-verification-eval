@@ -172,7 +172,7 @@ noncomputable def SortedSet.Snapshot.impl [GooseExts] [GoGlobalContext] : val :=
     @ ensures integer(n) < (integer(r) + 1) * (integer(r) + 1)
     @ decreases
 
-    go: sorted.go:108:6 -/
+    go: sorted.go:111:6 -/
 noncomputable def Isqrt.impl [GooseExts] [GoGlobalContext] : val :=
   (LamV "n"
   (Let "r" (App (Val (GoInstruction (GoAlloc go.uint32))) (App (Val (GoInstruction (GoZeroVal go.uint32))) (Val #())))
@@ -225,7 +225,7 @@ noncomputable def Isqrt.impl [GooseExts] [GoGlobalContext] : val :=
     @ ensures forall i int :: { a[i] } r <= i && i < len(a) ==> x <= a[i]
     @ decreases
 
-    go: sorted.go:140:6 -/
+    go: sorted.go:143:6 -/
 noncomputable def LowerBound.impl [GooseExts] [GoGlobalContext] : val :=
   (LamV "a"
   (Lam "x"
@@ -308,7 +308,7 @@ noncomputable def LowerBound.impl [GooseExts] [GoGlobalContext] : val :=
     @ ensures forall i int :: { res[i] } pos < i && i < len(res) ==> res[i] == v[i-1]
     @ decreases
 
-    go: sorted.go:181:6 -/
+    go: sorted.go:184:6 -/
 noncomputable def InsertAt.impl [GooseExts] [GoGlobalContext] : val :=
   (LamV "v"
   (Lam "pos"
@@ -378,7 +378,7 @@ noncomputable def InsertAt.impl [GooseExts] [GoGlobalContext] : val :=
     @ 	(forall i int :: { v[i] } k <= i && i < len(v) ==> x <= v[i] && res[i+1] == v[i])
     @ decreases
 
-    go: sorted.go:221:6 -/
+    go: sorted.go:224:6 -/
 noncomputable def InsertSorted.impl [GooseExts] [GoGlobalContext] : val :=
   (LamV "v"
   (Lam "x"

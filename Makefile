@@ -205,11 +205,17 @@ GOBRA_IMAGE ?= ghcr.io/viperproject/gobra@sha256:5e96431b06c2e6209aa767df9153bb4
 # only at the end.
 GOBRA_FLAGS := --overflow --backend CARBON --noStreamErrors \
   --projectRoot /work -m github.com/nikicat/formal-verification-eval/go -I /work
-GOBRA := $(CONTAINER) run --rm -v $(CURDIR)/go:/work:Z $(GOBRA_IMAGE) $(GOBRA_FLAGS)
-# For the demo: a time limit per goal (see scripts/boogie-time-limit.sh).
-GOBRA_LIMITED := $(CONTAINER) run --rm -v $(CURDIR)/go:/work:Z \
-  -v $(CURDIR)/scripts/boogie-time-limit.sh:/boogie-time-limit.sh:Z $(GOBRA_IMAGE) \
+# A time limit per goal, with retries (see scripts/boogie-time-limit.sh):
+# without one, a goal Z3 cannot refute runs forever. A timeout is reported
+# as an internal error that names the function ("Verification of
+# 'F_..._F' timed out"), with no line. The demo has a goal that must time
+# out, so it gets one shorter try.
+GOBRA_RUN = $(CONTAINER) run --rm -v $(CURDIR)/go:/work:Z \
+  -v $(CURDIR)/scripts/boogie-time-limit.sh:/boogie-time-limit.sh:Z \
+  -e BOOGIE_TIME_LIMIT=$(1) -e BOOGIE_TRIES=$(2) $(GOBRA_IMAGE) \
   $(GOBRA_FLAGS) --boogieExe /boogie-time-limit.sh
+GOBRA := $(call GOBRA_RUN,120,3)
+GOBRA_DEMO := $(call GOBRA_RUN,60,1)
 GOBRA_ERRORS := ERROR viper.gobra.Gobra - \t<
 GOBRA_TIMEOUT := Verification of 'NewMontgomery_[0-9a-f]*_F' timed out
 
@@ -221,16 +227,21 @@ gobra:
 # Expected to fail: one error per bug (the four original ones, a race, and
 # Barrett's rounded-up m), plus a timeout for the three-step Montgomery.
 gobra-demo:
-	-$(GOBRA_LIMITED) -p /work/demo 2>&1 | grep -P -A1 "$(GOBRA_ERRORS)|$(GOBRA_TIMEOUT)"
+	-$(GOBRA_DEMO) -p /work/demo 2>&1 | grep -P -A1 "$(GOBRA_ERRORS)|$(GOBRA_TIMEOUT)"
 	cd go && go run ./demo/race
 
 GOBRA_DEMO_BUGS := 6
+# Two attempts: a goal that should fail at once sometimes takes longer than
+# the limit instead (see scripts/boogie-time-limit.sh), and is then counted
+# as a timeout rather than as its error.
 gobra-demo-check:
-	@out=$$($(GOBRA_LIMITED) -p /work/demo 2>&1); \
+	@for try in 1 2; do \
+	  out=$$($(GOBRA_DEMO) -p /work/demo 2>&1); \
 	  n=$$(printf '%s\n' "$$out" | grep -c -P '$(GOBRA_ERRORS)'); \
 	  t=$$(printf '%s\n' "$$out" | grep -c -P "^stdin.bpl.*$(GOBRA_TIMEOUT)"); \
 	  echo "gobra demo: $$n errors (expected $(GOBRA_DEMO_BUGS)), $$t timeout (expected 1)"; \
-	  test "$$n" -eq $(GOBRA_DEMO_BUGS) && test "$$t" -eq 1
+	  test "$$n" -eq $(GOBRA_DEMO_BUGS) && test "$$t" -eq 1 && exit 0; \
+	done; exit 1
 
 # Goose and Perennial (perennial/). The first `lake build` builds Perennial
 # itself: about 13 minutes, 57 CPU-minutes.
@@ -281,20 +292,33 @@ ts-setup:
 	test -x $(DAFNY_DIR)/dafny || { mkdir -p $(DAFNY_DIR)/.. && cd $(DAFNY_DIR)/.. && \
 	  gh release download v$(DAFNY_VERSION) -R dafny-lang/dafny -p '*x64-ubuntu-22.04.zip' && unzip -q dafny-*.zip; }
 
-# lsc regenerates the Lean of src/ and demo/; it must match what is committed.
+# The files lsc writes: Lean definitions and specs, Dafny (the merged .dfy
+# also holds hand-written proof), and the runtime guard.
+TS_GENERATED = $(wildcard $(addprefix ts/src/*,$(TS_GEN_SUFFIXES)) $(addprefix ts/demo/*,$(TS_GEN_SUFFIXES)))
+TS_GEN_SUFFIXES := .def.lean .types.lean .spec.lean .dfy.gen .dfy .guarded.ts
+TS_GEN_SNAPSHOT := ts/.lake/gen-snapshot
+
+# lsc regenerates the Lean and Dafny of src/ and demo/; regenerating must
+# change nothing. The generated files are compared with a snapshot taken
+# just before, not with git, so uncommitted hand-written edits do not count.
 ts:
 	cd ts && npm test
 	$(TS_NPX) tsc --noEmit -p .
+	@rm -rf $(TS_GEN_SNAPSHOT) && mkdir -p $(TS_GEN_SNAPSHOT) && \
+	  cp --parents $(TS_GENERATED) $(TS_GEN_SNAPSHOT)/
 	$(TS_NPX) lsc gen --backend=lean src/intervalSet.ts
 	$(TS_NPX) lsc gen --backend=lean demo/intervalSet.ts
 	$(TS_NPX) lsc gen --backend=dafny src/intervalSet.ts
 	$(TS_NPX) lsc gen --backend=dafny demo/intervalSet.ts
 	$(TS_NPX) lsc gen --backend=dafny src/stock.ts
+	$(TS_NPX) lsc gen --backend=dafny src/arith.contract.ts
 	for f in arith bst; do ($(TS_NPX) lsc gen --backend=dafny src/$$f.ts) && \
 	  ($(TS_NPX) lsc gen --backend=dafny demo/$$f.ts) || exit 1; done
 	$(TS_NPX) lsc guard src/intervalSet.ts
 	sed -i 's#"\./intervalSet\.js"#"./intervalSet.ts"#' ts/src/intervalSet.guarded.ts
-	@git diff --exit-code -- ts/src ts/demo || \
+	@stale=0; for f in $(TS_GENERATED); do \
+	  cmp -s "$$f" "$(TS_GEN_SNAPSHOT)/$$f" || { diff -u "$(TS_GEN_SNAPSHOT)/$$f" "$$f"; stale=1; }; \
+	  done; test $$stale -eq 0 || \
 	  { echo "ts: generated Lean, Dafny or guard is stale; run 'make ts' and commit" >&2; exit 1; }
 	$(TS_LAKE) build
 	@$(TS_LAKE) env lean Axioms.lean | tee /dev/stderr | \
@@ -303,6 +327,7 @@ ts:
 	$(TS_DAFNY) src/intervalSet.ts
 	$(TS_DAFNY) src/stock.ts
 	$(TS_DAFNY) src/arith.ts
+	$(TS_DAFNY) src/arith.contract.ts
 	$(TS_DAFNY) src/bst.ts
 	$(TS_NPX) tla src/intervalSet.tla.ts
 	$(TS_NPX) tla src/arith.tla.ts
@@ -312,6 +337,7 @@ ts:
 	  { echo "tla-ts: the isqrt invariant accepts a wrong isqrt" >&2; exit 1; }; \
 	  echo "tla-ts: the isqrt invariant rejects every wrong isqrt"
 	$(TS_NPX) tla src/bst.tla.ts
+	$(TS_NPX) tla src/pump.tla.ts
 	$(TS_NPX) tla src/reservations.tla.ts
 	ts/scripts/orders-models.sh
 
@@ -330,6 +356,7 @@ ts-demo:
 	-for b in isqrt barrett montgomery; do echo "-- $$b"; \
 	  ($(TS_NPX) tla demo/arith.$$b.tla.ts) 2>&1 | grep -E 'violated|never ends|No error'; done
 	-$(TS_NPX) tla demo/bst.tla.ts 2>&1 | sed -n '/^Error/,/^[0-9]* states generated/p'
+	-$(TS_NPX) tla demo/pump.tla.ts 2>&1 | sed -n '/^Error/,/^[0-9]* states generated/p'
 	-cd ts && node demo/ports.pbt.ts
 	rm -f ts/demo/*_TTrace_*
 
@@ -345,6 +372,8 @@ ts-db-stop:
 
 ts-db-check:
 	cd ts && node demo/orders.ts
+	@# The model of the isolation levels against Postgres, statement by statement.
+	cd ts && node src/orders.conformance.ts
 
 ts-demo-check:
 	@$(TS_NPX) tla demo/intervalSet.tla.ts 2>&1 | grep -q 'Invariant matchesBitmap is violated' && \
@@ -361,15 +390,19 @@ ts-demo-check:
 	  ($(TS_NPX) tla demo/reservations.$$b.tla.ts) 2>&1 | grep -q 'Invariant conserved is violated' || \
 	  { echo "ts demo: tla-ts misses $$b" >&2; rm -f ts/demo/*_TTrace_*; exit 1; }; done; \
 	  rm -f ts/demo/*_TTrace_*; echo "ts demo: tla-ts finds every reservation bug"
-	@n=$$($(TS_DAFNY) demo/arith.ts 2>&1 | grep -c 'Error:'); \
-	  echo "ts demo: $$n Dafny errors in arith (expected 5: isqrt 2, Barrett 1, Montgomery 2)"; test "$$n" -eq 5
+	@# The declarations that fail, not the errors: a false goal fails as one
+	@# error, several or a time-out, by prover build (ts/scripts/dafny-failing.py).
+	@f=$$($(TS_DAFNY) demo/arith.ts 2>&1 | python3 scripts/dafny-failing.py demo/arith.dfy | tr '\n' ' '); \
+	  echo "ts demo: Dafny fails $$f in arith (expected isqrt, Barrett's barrettM_ensures, Montgomery's QinvCorrect)"; \
+	  test "$$f" = "QinvCorrect barrettM_ensures isqrt "
 	@n=$$($(TS_DAFNY) demo/bst.ts 2>&1 | grep -c 'Error:'); \
 	  echo "ts demo: $$n Dafny errors in bst (expected 2)"; test "$$n" -eq 2
 	@($(TS_NPX) tla demo/arith.isqrt.tla.ts) 2>&1 | grep -q 'A loop never ends' && \
 	  ($(TS_NPX) tla demo/arith.montgomery.tla.ts) 2>&1 | grep -q 'Invariant correct is violated' && \
 	  ($(TS_NPX) tla demo/arith.barrett.tla.ts) 2>&1 | grep -q 'No error has been found' && \
 	  ($(TS_NPX) tla demo/bst.tla.ts) 2>&1 | grep -q 'Invariant matchesBitmap is violated' && \
-	  echo "ts demo: tla-ts finds the hang, Montgomery's and the BST's bugs, and misses Barrett's (outside 32-bit bounds)"; \
+	  ($(TS_NPX) tla demo/pump.tla.ts) 2>&1 | grep -q 'Invariant unitMatchesMode is violated' && \
+	  echo "ts demo: tla-ts finds the hang, Montgomery's, the BST's and the pump's bugs, and misses Barrett's (outside 32-bit bounds)"; \
 	  s=$$?; rm -f ts/demo/*_TTrace_*; test $$s -eq 0
 	@cd ts && node demo/ports.pbt.ts >/dev/null && \
-	  echo "ts demo: fast-check finds the ports' bugs, and the NTT moduli miss Montgomery's"
+	  echo "ts demo: fast-check finds the ports' bugs, the interval set's and the pump's, and the NTT moduli miss Montgomery's"

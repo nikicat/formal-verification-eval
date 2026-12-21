@@ -47,4 +47,12 @@ def within (lo : Int) (hi : Int) (x : Int) : Bool :=
 def safeInt (x : Int) : Bool :=
   x = x ∧ -9007199254740991 ≤ x ∧ x ≤ 9007199254740991
 
+def trim (s : Array Range) (i : Index) (j : Index) (a : Int) (b : Int) : Array Range :=
+  if i ≥ j then
+    #[]
+  else
+    let left := if (s[i]!).lo < a then #[{ lo := (s[i]!).lo, hi := a }] else #[]
+    let right := if b < (s[((j : Int) - (1 : Int)).toNat]!).hi then #[{ lo := b, hi := (s[((j : Int) - (1 : Int)).toNat]!).hi }] else #[]
+    left ++ right
+
 end Pure

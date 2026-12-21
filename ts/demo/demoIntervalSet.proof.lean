@@ -193,3 +193,87 @@ prove_correct insertRange by
          · refine ⟨_t1, by omega, ?_⟩
            rw [hget _t1 (by omega), ite_eq_right (by omega), ite_eq_left rfl]
            exact ⟨by show lo ≤ x; omega, by show x < hi; omega⟩))
+
+prove_correct firstStartingFrom by
+  velvet_vcgen [firstStartingFrom] with (expose_names; try finish)
+
+prove_correct trim by
+  velvet_vcgen [trim] with finish [Pure.trim]
+
+prove_correct removeRange by
+  velvet_vcgen [removeRange] with (expose_names; try finish)
+  all_goals (
+    subst ensures_1_2
+    have hv := (valid_iff s).mp require_1
+    have hlt := valid_hi_lt_lo s require_1
+    have hab : a < b := by omega
+    have hsz := splice2_size s (Pure.trim s _t2 _t3 a b) _t2 _t3 ensures_1_1 ensures_2_1
+    have hget := fun k hk => splice2_get s (Pure.trim s _t2 _t3 a b) _t2 _t3 k ensures_1_1 ensures_2_1 hk
+    obtain ⟨tv1, tv2⟩ := trim_valid s _t2 _t3 a b require_1 hab ensures_2_1
+      (fun k hk => ensures_3 k (by omega) hk) ensures_4 ensures_3_1 ensures_4_1
+    have tm := fun x => trim_mem s _t2 _t3 a b x require_1 ensures_2_1 ensures_4 ensures_3_1
+    generalize Pure.trim s _t2 _t3 a b = mid at *)
+  -- The result is valid.
+  case ensures_1 =>
+       rw [valid_iff, hsz]
+       constructor
+       · intro k hk
+         rw [hget k hk]
+         split_ifs with h1 h2
+         · exact hv.1 k (by omega)
+         · exact (tv1 (k - _t2) (by omega)).1
+         · exact hv.1 _ (by omega)
+       · intro k hk
+         rw [hget k (by omega), hget (k + 1) hk]
+         split_ifs with h1 h2 h3 h4 h3 h4 h3 h4
+         all_goals first
+           | omega
+           | exact hv.2 k (by omega)
+           | (rw [show k + 1 - _t2 = 0 by omega, show k = _t2 - 1 by omega]
+              exact (tv1 0 (by omega)).2.1 (by omega))
+           | (rw [show k + 1 - _t2 - mid.size + _t3 = _t3 by omega, show k = _t2 - 1 by omega]
+              exact hlt (_t2 - 1) _t3 (by omega) (by omega))
+           | (rw [show k + 1 - _t2 = k - _t2 + 1 by omega]
+              exact tv2 (k - _t2) (by omega))
+           | (rw [show k + 1 - _t2 - mid.size + _t3 = _t3 by omega]
+              exact (tv1 (k - _t2) (by omega)).2.2 (by omega))
+           | (rw [show k + 1 - _t2 - mid.size + _t3
+                    = (k - _t2 - mid.size + _t3) + 1 by omega]
+              exact hv.2 _ (by omega))
+  -- It holds what s holds, outside [a, b).
+  case ensures_2 =>
+       intro x
+       have tm := tm x
+       rw [mem_iff, mem_iff, hsz]
+       constructor
+       · rintro ⟨k, hk, h1, h2⟩
+         rw [hget k hk] at h1 h2
+         split_ifs at h1 h2 with c1 c2
+         · have := ensures_3 k (by omega) c1
+           exact ⟨⟨k, by omega, h1, h2⟩, by omega⟩
+         · obtain ⟨⟨m, hm1, hm2, hm3⟩, hx⟩ := tm.mp ⟨k - _t2, by omega, h1, h2⟩
+           exact ⟨⟨m, by omega, hm3⟩, hx⟩
+         · have hj : _t3 < s.size := by omega
+           have hb := ensures_4_1 hj
+           have : s[_t3]!.lo ≤ s[k - _t2 - mid.size + _t3]!.lo := by
+             rcases Nat.eq_or_lt_of_le (show _t3 ≤ k - _t2 - mid.size + _t3 by omega) with h | h
+             · rw [← h]
+             · have := hlt _t3 _ h (by omega)
+               have := hv.1 _t3 hj
+               omega
+           exact ⟨⟨_, by omega, h1, h2⟩, by omega⟩
+       · rintro ⟨⟨k, hk, h1, h2⟩, hx⟩
+         by_cases c1 : k < _t2
+         · exact ⟨k, by omega, by rw [hget k (by omega), ite_eq_left c1]; exact ⟨h1, h2⟩⟩
+         · by_cases c2 : _t3 ≤ k
+           · have hk' : k - _t3 + _t2 + mid.size < _t2 + mid.size + (s.size - _t3) := by
+               clear tm hget hsz tv1 tv2; omega
+             refine ⟨k - _t3 + _t2 + mid.size, hk', ?_⟩
+             rw [hget _ hk', ite_eq_right (by clear tm hget hsz tv1 tv2; omega),
+               ite_eq_right (by clear tm hget hsz tv1 tv2; omega),
+               show k - _t3 + _t2 + mid.size - _t2 - mid.size + _t3 = k by omega]
+             exact ⟨h1, h2⟩
+           · obtain ⟨m, hm, hm1, hm2⟩ := tm.mpr ⟨⟨k, by omega, by omega, h1, h2⟩, hx⟩
+             refine ⟨_t2 + m, by omega, ?_⟩
+             rw [hget _ (by omega), ite_eq_right (by omega), ite_eq_left (by omega), show _t2 + m - _t2 = m by omega]
+             exact ⟨hm1, hm2⟩

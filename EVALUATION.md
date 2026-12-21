@@ -38,7 +38,7 @@ measurements, as of December 2026; the verdict across languages is in
 | [Gobra](https://github.com/viperproject/gobra) | Go | Specs are Go comments (`// @ …`); Gobra encodes them into Viper; Z3 (via Silicon) or Boogie (via Carbon) proves them. | v26.09, Carbon backend |
 | [Goose](https://github.com/goose-lang/goose) + [Perennial](https://github.com/mit-pdos/perennial) | Go | goose translates the Go into GooseLang, a model of Go in Lean 4; you prove Iris separation-logic triples about it, with Perennial's tactics. | Perennial `24604b5` (its Lean 4 port, with goose), Lean v4.37.0 |
 | [LemmaScript](https://github.com/midspiral/LemmaScript) | TypeScript | Specs are `//@` comments; `lsc` translates the file into Lean (Velvet 2) or Dafny; you prove the obligations. | 0.6.23, Lean v4.35.0 |
-| [pdd-kit](https://github.com/githubnext/pdd-kit) | Rust, TypeScript, C, C#, Lean | An agent workflow around Verus, LemmaScript, Pulse and TLA+, plus checks of what each one trusts. | `9cd3dc5` (source), tools only |
+| [pdd-kit](https://github.com/githubnext/pdd-kit) | Rust, TypeScript, C, C#, Lean | An agent workflow around Verus, LemmaScript, Pulse and TLA+, plus checks of what each one trusts. | `6f0c5da` (source), tools only: its report and trust gate, with its pinned tools |
 | [tla-ts](https://github.com/aidenybai/tla-ts) | TypeScript | Translates the code into TLA+ and model-checks it, within bounds. | 0.0.22 |
 | [fast-check](https://fast-check.dev) | TypeScript | Property-based testing; its scheduler controls the order in which promises resolve. | 4.11.0 |
 | [PostgreSQL](https://www.postgresql.org) | SQL | The database the transactional version runs against, per isolation level. | 18.7, image pinned by digest |
@@ -129,15 +129,17 @@ existing helper `splice`, which put one merged range in place of
 `s[i..j]`, was generalized to put in a slice of 0, 1 or 2 ranges, and
 `insert_range` now passes it one. `remove_range` reuses the binary search,
 adds a linear scan for the end (`first_starting_from`) and a helper that
-cuts `[a, b)` out of the first and last range met (`trim`).
+cuts `[a, b)` out of the first and last range met (`trim`). The
+TypeScript got the same change later (task T4pdmf), with LemmaScript's
+Lean and Dafny proofs.
 
-| | Aeneas + Lean | Verus | Goose + Perennial (Go) |
-|---|---|---|---|
-| Existing proofs that broke | the last copy loop of `splice` (renamed, below) and the spec of `splice`; the list lemmas `getElem!_splice`, `length_splice`, `Valid.splice`, `Mem.splice`; `insert_range.spec` (a few lines) | `spliced`, `lemma_splice` (for `insert_range`), `lemma_spliced_index`, `lemma_splice_valid`, `lemma_splice_mem`; and the buggy copy in `verus/demo_interval_set.rs`, which shares the lemmas, had to take the new `splice` | the tail of `InsertRange`'s proof after its merge loop (its two copy loops, now in `splice`); the planted `InsertRange` of the demo, regenerated from the new proof |
-| Repair | ~175 lines rewritten, 2 build rounds | ~130 lines rewritten, 2 runs: one resource-limit timeout, fixed by a case split | ~230 lines (`splice`'s three copy loops, and its call) for the 133 they replace, 4 build rounds |
-| New proof for `remove_range` | ~240 lines, ~14 build rounds | ~140 lines of lemmas plus contracts and invariants on 3 functions, 3 runs: a misnamed spec, one missing `use_type_invariant` | ~415 lines: ~210 for the pure theorem (`remove_correct`), ~205 for the heap proofs of `firstStartingFrom`, `trim` and `RemoveRange`; 4 build rounds |
-| Agent time (wall clock) | ~4 min repair, ~9 min new | ~4 min in all | ~13 min in all, the Go change and its test included |
-| Code changed for the tool | `trim` became its own function (below) | none | none: `splice` and `trim` follow the Rust |
+| | Aeneas + Lean | Verus | Goose + Perennial (Go) | LemmaScript (Lean / Dafny, TypeScript) |
+|---|---|---|---|---|
+| Existing proofs that broke | the last copy loop of `splice` (renamed, below) and the spec of `splice`; the list lemmas `getElem!_splice`, `length_splice`, `Valid.splice`, `Mem.splice`; `insert_range.spec` (a few lines) | `spliced`, `lemma_splice` (for `insert_range`), `lemma_spliced_index`, `lemma_splice_valid`, `lemma_splice_mem`; and the buggy copy in `verus/demo_interval_set.rs`, which shares the lemmas, had to take the new `splice` | the tail of `InsertRange`'s proof after its merge loop (its two copy loops, now in `splice`); the planted `InsertRange` of the demo, regenerated from the new proof | with a shared `splice`: `insertRange` in Lean, which then knew nothing of `splice`'s result; in Dafny, `lsc regen` could not merge the changed `return`, twice |
+| Repair | ~175 lines rewritten, 2 build rounds | ~130 lines rewritten, 2 runs: one resource-limit timeout, fixed by a case split | ~230 lines (`splice`'s three copy loops, and its call) for the 133 they replace, 4 build rounds | none once `splice` was undone; two merge conflicts resolved by hand |
+| New proof for `remove_range` | ~240 lines, ~14 build rounds | ~140 lines of lemmas plus contracts and invariants on 3 functions, 3 runs: a misnamed spec, one missing `use_type_invariant` | ~415 lines: ~210 for the pure theorem (`remove_correct`), ~205 for the heap proofs of `firstStartingFrom`, `trim` and `RemoveRange`; 4 build rounds | Lean: ~170 lines (~90 of lemmas, ~80 of proof), ~9 rounds. Dafny: ~70 lines in `removeRange`'s body, 2 runs |
+| Agent time (wall clock) | ~4 min repair, ~9 min new | ~4 min in all | ~13 min in all, the Go change and its test included | ~16 min in all, the TypeScript, both proofs, the tests and the tla-ts model |
+| Code changed for the tool | `trim` became its own function (below) | none | none: `splice` and `trim` follow the Rust | `splice` not shared; `trim` states its own result (below) |
 
 - **A change to a shared helper costs a re-proof of the helper, not of its
   callers.** Generalizing `splice` broke `insert_range`'s proof in both
@@ -170,6 +172,28 @@ cuts `[a, b)` out of the first and last range met (`trim`).
   indices, it needs no index arithmetic. The heap proofs took three
   rounds, for Perennial's specs of `append` and slice literals, and for
   the `nil` slice that `var mid []Range` starts as.
+- **In LemmaScript a helper is known only by its contract.** Called from a
+  method, even a pure helper is a method call, and the caller gets its
+  `ensures`, not its body. The shared `splice`, a one-line spread with no
+  contract, left `insertRange`'s Lean proof knowing nothing of its result.
+  So `splice` was undone: each function writes its own spread, which
+  `lsc` translates inline. `trim` got the contract
+  `\result === trim(s, i, j, a, b)`, which names its own pure mirror and
+  lets the Lean proof unfold it. In Dafny, where a pure helper is a
+  `function` and its body is visible, `splice` had been fine.
+- **The Lean proof is two general lemmas and a straight line.** One gives
+  the index form of `s[..i] ++ mid ++ s[j..]` for any `mid`; one says what
+  `trim` keeps, by cases on its two `if`s. `removeRange`'s proof then
+  splits only on where an index falls. As in the Aeneas proof, `omega`
+  needed care: it failed with an internal type error until the long
+  `Pure.trim …` term was generalized to a variable and unrelated
+  hypotheses were cleared.
+- **Dafny again cost less.** The same case analysis, written as
+  `assert`s on which piece an index falls in, verified on the second run,
+  and its new lines are about half Lean's. `lsc regen`, which keeps the
+  hand-written lines through a regeneration, refused a changed generated
+  line next to them: both conflicts (the old `return` in `insertRange`
+  and in `removeRange`) needed a hand merge.
 - **The time is an agent's, not a person's.** Both proofs were written by
   the same agent that wrote the code, in one sitting, with the existing
   `insert_range` proofs as a pattern. A person new to either tool would
@@ -333,10 +357,25 @@ planted bugs.
   Montgomery proof (a multiplier of 8 where 1 was right, so a precondition
   was false) showed up as a timeout, not as an error. The three-step Montgomery of the demo does too: the
   proof that `q·qinv ≡ -1 (mod 2³²)` is false, and Z3 searches for ever.
-  `make gobra-demo-check` gives Boogie a 60 s limit per goal
+  `make gobra` and `make gobra-demo-check` give Boogie a limit per goal
   (`scripts/boogie-time-limit.sh`); Gobra then reports "timed out", as an
-  internal error with no source position. Verus has a resource limit and
-  reports a failed assertion at its line.
+  internal error that names the function but no line. Verus has a
+  resource limit and reports a failed assertion at its line.
+- **A correct proof's time is heavy-tailed, so a limit needs retries.**
+  `go/sorted`, run as `make gobra` runs it (8 goals at a time), verified in
+  4–8 s in most runs, but in 2 of 10 one goal took 243 s, or ran into a
+  600 s limit; a fresh Z3 per goal (`/restartProver`) did not change that.
+  `go/arith` never took over 11 s. A fixed limit would fail correct proofs
+  at random. So `make gobra` gives each goal 120 s and reruns a run that
+  timed out with another Z3 seed, up to 3 times; a goal that cannot be
+  proved times out on every try. The demo, whose three-step Montgomery
+  must time out, gets one 60 s try, and `make gobra-demo-check` two
+  attempts: a goal that should fail at once also, rarely, times out.
+- **One lemma was most of the tail.** `go/sorted`'s division lemma
+  (`LemmaDiv`, `q·m ≤ n < q·m + m`) took 37 s, 63 s or under 1 s, by Z3
+  seed, and over 15 minutes in one parallel run. Stated with the
+  remainder's bounds first, as `LemmaDivMod` in `go/arith` is, it takes
+  under 1 s.
 - **Gobra v26.09's gaps, each worked around where it applies:** it cannot
   parse digit separators (`0x1_0000_0000`); it does not relate `>>` to
   division, so shifts are written as divisions; and it knows neither bound
@@ -567,9 +606,10 @@ the same the other way for `head`. Two variants have a planted bug:
 ## TypeScript: LemmaScript, pdd-kit and tla-ts
 
 `ts/src/intervalSet.ts` is the interval set in TypeScript: `contains`
-(a binary search) and `insertRange`, written as idiomatic, immutable
-TypeScript (`insertRange` returns `[...s.slice(0, i), {lo, hi}, ...s.slice(j)]`).
-`remove_range` was not ported. The ranges are numbers, and the specs
+(a binary search), `insertRange` and `removeRange`, written as idiomatic,
+immutable TypeScript (`insertRange` returns
+`[...s.slice(0, i), {lo, hi}, ...s.slice(j)]`). `removeRange` was ported
+later, to measure a change (below). The ranges are numbers, and the specs
 (`valid`, `mem`) are ordinary recursive TypeScript functions, which the
 contracts name and the tests run. Three tools check this one file:
 
@@ -591,15 +631,15 @@ contracts name and the tests run. Three tools check this one file:
   into TLA+ and model-checks it with its own port of TLC. Exported
   functions are the actions, exported boolean functions the invariants.
   `intervalSet.tla.ts` imports the real code and compares it with an
-  array of booleans after every sequence of `insert(a, b)` with bounds in
-  0..6.
+  array of booleans after every sequence of `insert(a, b)` and
+  `remove(a, b)` with bounds in 0..6.
 
 | | LemmaScript (Lean) | LemmaScript (Dafny) | pdd-kit | tla-ts |
 |---|---|---|---|---|
-| Result | proved: `valid` is kept, `insertRange` adds exactly `[a, b)`, `contains` is exactly membership | proved: the same contracts | **refused** the unit, so it would stay "a trusted boundary with tests" | no violation in any of the 64 reachable sets |
-| What it covers | integer bounds, any number of ranges, in LemmaScript's model of JavaScript (below) | the same; Dafny also checks every array read is in range | — | bounds 0..6, every order of inserts, real JavaScript semantics |
-| Hand-written | 25 `//@` lines in the TypeScript; ~100 lines of Lean lemmas and ~165 of proof | the same `//@` lines, a 3-line helper (below), ~67 lines of Dafny: 5 short lemmas and the membership witnesses | — | an 18-line model, no proof |
-| Check time | ~20 s from clean with Mathlib cached, ~2 s after a change | ~3 s | ~10 s for its report | ~4 s |
+| Result | proved: `valid` is kept, `insertRange` adds exactly `[a, b)`, `removeRange` removes exactly `[a, b)`, `contains` is exactly membership | proved: the same contracts | refused the code as written; accepted it after a 21-line rewrite (`ts/pdd`): no refusal in its report, and its trust gate passed | no violation in any of the 64 reachable sets |
+| What it covers | integer bounds, any number of ranges, in LemmaScript's model of JavaScript (below) | the same; Dafny also checks every array read is in range | as LemmaScript (Lean), on its pinned `lsc` 0.6.19 and Lean 4.34, plus its checks that the TypeScript keeps to what the model translates faithfully | bounds 0..6, every order of inserts and removes, real JavaScript semantics |
+| Hand-written | 40 `//@` lines in the TypeScript; ~190 lines of Lean lemmas and ~250 of proof (~100 and ~165 before `removeRange`) | the same `//@` lines, a 3-line helper (below), ~140 lines of Dafny: 5 short lemmas, the membership witnesses, and `removeRange`'s case analysis (~67 before) | the rewrite (14 lines added, 7 changed); the Lean proof adjusted to `lsc` 0.6.19 (~75 lines, mostly renamed hypotheses), the lemmas unchanged | a 24-line model, no proof |
+| Check time | ~20 s from clean with Mathlib cached, ~2 s after a change | ~8 s (~3 s before `removeRange`) | ~10 s for its report, ~40 s for its trust gate (a Lean build and an axiom audit); ~5 min to set up from scratch | ~7 s |
 | Planted bug (a range touching on the right is not merged) | found: the proof breaks where it must show the next range starts after `b` | found: one error, at the same step (`ValidFromIntro`'s precondition) | — | found: a two-step trace, `insert(1,2)` then `insert(0,1)` |
 | Trusted | `lsc`'s translation and its model of JavaScript, Velvet's VC generator, the Lean kernel | `lsc`'s translation and model, Dafny, Boogie and Z3 | as LemmaScript, minus what its checks exclude | the TypeScript → TLA+ translation, the TLC port, the bounds |
 
@@ -654,14 +694,39 @@ contracts name and the tests run. Three tools check this one file:
   treats every object as plain data. Wrapping the call in a `Math`
   function (`Math.max(0, …)`) satisfied that rule but not the one for
   `nat` values, and three rounds of changes did not get the unit
-  accepted. Of the two proof routes, its rules are the careful one about
-  JavaScript, but they make it hard to index an array with what a
-  verified helper returns.
+  accepted at first.
+- **On its own terms it accepts the unit, after a 21-line rewrite, mostly
+  dead code**
+  (task Tn442a). With its pins (`lsc` 0.6.19, Lean 4.34) in a scratch Lake
+  package laid out as it expects, the report has no refusal left and
+  `trust` prints "trust account: justified": every function has a
+  kernel-checked proof, with no `sorry` and no unusual axiom. What it took
+  (`ts/pdd/src/intervalSet.ts`):
+  - an index from a helper is written `const r = Math.trunc(f(…)); if (r < 0)
+    return …; const i: Index = r;`. Each rule wants its own evidence: a
+    `Math` call to show a number, a guard to show at least 0, and neither
+    accepts the other's. The guard never fires, and `lsc` drops
+    `Math.trunc` on an integer, so in Lean the branch is `r < 0` on a
+    natural number;
+  - the binary search reads `s[mid]` only after `mid < s.length`;
+  - `safeInt` tests `Math.trunc(x) === x`, which the rules accept, where
+    `Math.floor(x) === x`, which gives the same answer for every `number`,
+    is refused.
+
+  The rules are syntactic, and the code they accept says less to a
+  reader: three guards that cannot fire. The proof moved less: the
+  lemmas were kept as they were, and the proof itself took renamed
+  hypotheses (`lsc` 0.6.19 names them differently), trivial proofs for
+  the 6 pure helpers (`trust` wants one per function), a line per dead
+  branch, and two rewrites, in 9 builds. `ts/scripts/pdd-kit.sh`
+  reproduces it. The agent workflow (`pdd-plan`, `pdd-prove`) was still
+  not tried: it installs into the agent.
 - **pdd-kit is heavy to run outside its installer.** Its tools need its
-  native module (a Rust build) even to print a report, and it pins its
-  own versions of everything: `lsc` 0.6.19 and Lean 4.34, while the
+  native module (a Rust build, ~2 min) even to print a report, and it pins
+  its own versions of everything: `lsc` 0.6.19 and Lean 4.34, while the
   current releases are 0.6.23 and 4.35. Its report refused to build a
-  project on Lean 4.35.
+  project on Lean 4.35. Its `install` fetches them, with Mathlib built,
+  into a 4.6 GB folder of its own (`PDD_KIT_TOOLS_HOME`), in ~1.5 min.
 - **tla-ts needs no annotations and runs the real code.** It describes
   JavaScript itself in TLA+ (its numbers, objects and exceptions), so it
   checks what the code does, not an idealized version of it. Like loom and property-based testing, it says
@@ -719,6 +784,13 @@ three TypeScript tools.
   inverse, took 38 lines; `{:isolate_assertions}` made it go through in
   seconds where the whole lemma timed out. About as much as Verus needed
   (~140 lines), more than Lean (~85).
+- **A pure function's `ensures` is a lemma, not a fact callers get.** lsc
+  puts it in a companion `<name>_ensures` lemma by default, so
+  `montgomeryQinv`, which chains four `newtonStep`s, had to re-derive each
+  step's bounds from its body, a nonlinear fact. Z3 did on amd64 in time,
+  and timed out on arm64 (Z3 4.12.1 built from source). `//@
+  inline-ensures` puts the bounds on the Dafny function itself, and all
+  191 goals pass in ~14 s on both.
 - **tla-ts runs TypeScript, bigints included**, so it model-checks the
   real functions. But its bounds are literal types, and TLC lists only
   32-bit integers: `u32::MAX` cannot be one ("4294967295 is outside the
@@ -758,6 +830,38 @@ a `number` is a double. Two cases here show what that leaves out.
   are unchanged, and the guard then rejects all three inputs. The guard
   imports `./intervalSet.js`; with Node running TypeScript directly, the
   Makefile rewrites it to `.ts`.
+
+### A state machine: an infusion pump's keypad
+
+tla-ts should fit best where the state is small and the bug is in the
+order of events. `ts/src/pump.ts` is a UI reducer for a pump's keypad
+(task T65gsa): digits build an entry, `enter` stores it as the rate
+(mL/h) or the volume (mL), and `mode` switches between the two. As UI
+state often does, it keeps what the display shows next to what it is
+derived from. The safety property is the one mode confusion breaks: the
+unit on the display is the unit of the mode the pump is in, so a number
+typed goes where the display says. `ts/demo/pump.ts` plants the bug: a
+`mode` press in the middle of an entry changes the mode and leaves the
+old unit on the display. Type `5`, press `mode`, `enter`: the display
+said mL/h, and 5 is stored as the volume.
+
+| Check | Fixed reducer | Planted bug |
+|---|---|---|
+| Feature tests (5 scenarios, one per feature, as a reducer usually gets) | pass | **pass**: none presses `mode` mid-entry |
+| tla-ts, every key sequence (digits 0 and 1, entries of up to 2 digits) | holds: 160 states, ~3 s | violated: a 3-state trace, `digit(0)`, `mode`, ~3 s |
+| fast-check, random sequences of up to 20 keys | passes | found in 20 of 20 runs, ~3 cases |
+
+- **Exhaustive or random, the bug is shallow.** It needs two key presses
+  in one order, so both find it at once. What misses it is the kind of
+  test a reducer usually gets: one scenario per feature, each written as
+  the feature is meant to be used.
+- **The model is the code.** `pump.tla.ts` (18 lines) only wraps the real
+  reducer in actions; the invariants are functions of `pump.ts`. Its
+  bounds keep the state space small: with digits 0–2 and three-digit
+  entries, the product of the entry, both stored values and the mode ran
+  for over 10 minutes without finishing.
+- **Not tried:** a step-split model of the SPSC protocol, to compare with
+  loom and Verus (the task's other half).
 
 ## Async TypeScript: shared entities
 
@@ -984,18 +1088,26 @@ Two checks, each per style and isolation level:
 - **A tla-ts model** (`orders.tla.ts`): two transactions, one step per
   statement, over a model of the database. Under read committed every
   statement reads the latest commit. Under repeatable read, reads come
-  from a snapshot, and an `update` of a row changed since then aborts.
-  Serializable adds a check at commit that nothing read has changed. That
-  is serializable, but stricter than Postgres's SSI, which aborts only on
-  a dangerous cycle. `scripts/orders-models.sh` checks one copy per
+  from a snapshot, taken at the transaction's first statement, and an
+  `update` of a row changed since then aborts. Serializable adds a check
+  at commit that nothing read has changed: serializable, but not
+  Postgres's SSI. `scripts/orders-models.sh` checks one copy per
   configuration and invariant.
+- **The model against Postgres, statement by statement**
+  (`orders.conformance.ts`, task Tm0596). A walk takes random actions of
+  the model and drives two real `reserve` calls in lockstep: each
+  statement goes to Postgres when the model takes its step, and its result
+  reaches the code only then. The model must wait on a lock exactly when
+  the statement blocks in Postgres (has not returned after 150 ms), abort
+  exactly when Postgres raises 40001 or 40P01, and agree on the committed
+  rows and on where each transaction is, after every action.
 
 | Style, isolation level | Stock conserved (Postgres / model) | Quota kept (Postgres / model) |
 |---|---|---|
 | naive, read committed | **broken**: lost update, within ~4 cases / 15-state trace | **broken** within ~2 cases / 15-state trace |
-| naive, repeatable read | holds, 300 cases / 3 401 states | **broken**: write skew, within ~2–17 cases / 15-state trace |
-| naive, serializable | holds, 300 cases / 3 449 states | holds, 300 cases / 3 449 states |
-| locking, read committed | holds, 300 cases / 2 897 states | holds, 300 cases / 2 897 states |
+| naive, repeatable read | holds, 300 cases / 3 305 states | **broken**: write skew, within ~2–17 cases / 15-state trace |
+| naive, serializable | holds, 300 cases / 3 353 states | holds, 300 cases / 3 353 states |
+| locking, read committed | holds, 300 cases / 2 637 states | holds, 300 cases / 2 637 states |
 
 - **The model and Postgres agree on all eight.** These are the textbook
   anomalies: read committed loses an update when two transactions both
@@ -1013,12 +1125,29 @@ Two checks, each per style and isolation level:
   pinned by digest, in CI as a service container. Its search is random:
   300 cases per configuration, ~35 s in all. The model is exhaustive for
   two transactions in ~47 s, but it is a model twice over: of the
-  application, kept in step by hand, and of the database. Its
-  serializable level is not Postgres's, so a check that it agrees with
-  Postgres statement by statement, like the one for the in-memory store,
-  would differ by design there; that was not tried.
+  application, kept in step by hand, and of the database.
+- **The lockstep check found the model wrong, where the verdicts were
+  right.** The model took a repeatable-read snapshot at `begin`; Postgres
+  takes it at the transaction's first statement. In a walk where T1
+  begins, T0 commits, then T1 reads the stock, the model read the old
+  stock and went on, and Postgres read the new one and refused. All eight
+  verdicts above came out right with the wrong model: the anomalies do
+  not depend on when the snapshot is taken. With the snapshot moved to
+  the first statement the verdicts are unchanged, and read committed,
+  repeatable read and the locking style agree with Postgres on 200 walks
+  each (~2 min for all).
+- **Serializable differs by design, and the other way round.** The model
+  was described as stricter than SSI. In 200 walks it never aborted where
+  Postgres did not, and Postgres aborted 29 walks where the model went on:
+  two transactions for different customers and items, where the sum over
+  one customer's reservations conflicts with the other's insert. SSI's
+  predicate locks cover pages or whole relations, not rows; an index on
+  `reservations(customer)` brings it to 18, as the planner may still scan
+  so small a table. Either extra abort only causes a retry, so the check
+  ends a walk at one and counts it; any other difference still fails.
 - **Cost.** The service is 61 lines, the Postgres property 74, the model
-  116, and the script that runs it per configuration 34.
+  121, the script that runs it per configuration 34, and the lockstep
+  check ~240.
 
 ## Property-based testing
 
@@ -1141,6 +1270,31 @@ The numbers in brackets are the median cases to the first failure.
   collecting its report from the worker process) took more: ~300 lines.
   Checking the fixed code in `go test` adds only a 24-line test file.
 
+### TypeScript: fast-check
+
+`ts/src/intervalSet.check.ts` states the interval set's specs as a
+fast-check property, as `interval_set_prop` and `intervalSetProp` do (task
+Tn61np): after each operation the ranges are non-empty, sorted and apart,
+and `contains` agrees with a model of every operation so far at `a ± 1`
+and `b ± 1`. It draws `removeRange` too, half the time, since the
+TypeScript has it. `intervalSet.test.ts` runs it on the code, 1 000 cases
+per generator; `demo/ports.pbt.ts` runs it 20 times, up to 10 000 cases
+each, against the planted bug of `ts/demo/intervalSet.ts`.
+
+| Bug | fast-check, plain (ends over `u32`) | fast-check, informed (ends below 32) |
+|---|---|---|
+| Interval set: touching ranges not merged | 1–5 of 20 (~900–5 300 cases) | 20/20 (~55–105 cases) |
+
+- **fast-check sits between proptest and rapid.** Its integer generator
+  leans towards small values less than rapid's, so the plain generator
+  finds the bug in a few runs, where rapid finds it in all and proptest
+  in none.
+- **Drawing removes makes the bug rarer.** The informed generator needs
+  ~4 times proptest's and rapid's cases (~22): only an insert can make two
+  ranges touch, and here half the operations are removes. A property
+  that covers more of the API catches each single bug later.
+- **Cost.** 37 lines; ~35 s for the 40 runs of the demo.
+
 ## Spec drift, measured
 
 A spec drifts when an edit leaves it weaker than what was meant, and
@@ -1161,7 +1315,8 @@ tools, Gobra most of it).
 | Gobra | ✅ spec check | ✅ spec check | ✅ spec check | ✅ spec check |
 | Goose + Perennial, first | 🟡 the proof breaks: a `⟨…⟩` pattern assumed the spec's shape | ❌ nothing | ❌ nothing | 🟡 the proof breaks, likewise |
 | Goose + Perennial, with contract tests | ✅ (the old pattern still breaks first) | ✅ contract test | ✅ contract test | ✅ (likewise) |
-| LemmaScript (Dafny) | ❌ nothing | ❌ nothing: `lsc regen` merges the new `requires` into the hand-written proof, which still verifies | ❌ nothing | not run |
+| LemmaScript (Dafny), first | ❌ nothing | ❌ nothing: `lsc regen` merges the new `requires` into the hand-written proof, which still verifies | ❌ nothing | not run |
+| LemmaScript, with contract tests | ✅ contract test | ✅ contract test | ✅ contract test, and the Dafny proof | ✅ (`valid`, the interval set's invariant: TypeScript has no `lower_bound`) regeneration, and the Dafny and Lean proofs of `contains` |
 | proptest, fast-check, tla-ts, first | ❌ nothing | n/a | n/a | not run |
 | proptest, fast-check, tla-ts, with wrong implementations | ✅ the wrong-implementation check: "always 0" passes the weakened property | n/a | n/a | not run |
 
@@ -1180,11 +1335,18 @@ tools, Gobra most of it).
   rerun caught all eight weakenings. Perennial's
   (`perennial/FvEval/Proof/SpecChecks.lean`) call the function by
   `wp_apply` of its spec alone, never unfolding the code, and caught its
-  four.
+  four. LemmaScript's (`ts/src/arith.contract.ts`) are a second file that
+  imports `isqrt`: lsc gives Dafny an imported function as an axiom that
+  carries its contract and no body, so the two calls are proved from the
+  contract alone. They caught `isqrt`'s three.
 - **A shared definition is protected by its checks.** `lower_bound`'s spec
   is a named definition (`is_lower_bound`) that the contract and the spec
   checks both use, so loosening it breaks the checks, in Verus as in
   Gobra. The weakness is a spec written inline, in the contract alone.
+  The interval set's `valid` is protected by its proofs instead: with
+  "each range ends before the next starts" dropped, `contains`' binary
+  search no longer meets its contract, so the Dafny and Lean proofs fail
+  for a real reason, not a tactic's.
 - **A proof that breaks is not a check.** Before the contract tests, Lean
   noticed two of the edits only because a tactic (`rcases`, `simp`)
   expected the old shape; a one-line change to the proof makes it pass

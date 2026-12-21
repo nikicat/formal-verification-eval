@@ -54,6 +54,25 @@ function safeInt(x: int): bool
   (((x == x) && (-9007199254740991 <= x)) && (x <= 9007199254740991))
 }
 
+function trim(s: seq<Range>, i: Index, j: Index, a: int, b: int): seq<Range>
+  requires (i <= j)
+  requires (j <= |s|)
+{
+  if (i >= j) then
+    []
+  else
+    var left := (if (s[i].lo < a) then [Range(s[i].lo, a)] else []);
+    var right := (if (b < s[(j - 1)].hi) then [Range(b, s[(j - 1)].hi)] else []);
+    (left + right)
+}
+
+lemma trim_ensures(s: seq<Range>, i: Index, j: Index, a: int, b: int)
+  requires (i <= j)
+  requires (j <= |s|)
+  ensures (trim(s, i, j, a, b) == trim(s, i, j, a, b))
+{
+}
+
 method firstEndingAtOrAfter(s: seq<Range>, x: int) returns (res: Index)
   requires valid(s)
   ensures (0 <= res)
@@ -154,6 +173,116 @@ method insertRange(s: seq<Range>, a: int, b: int) returns (res: seq<Range>)
     if a <= x < b { assert r[i].lo <= x < r[i].hi; assert mem(r, x); }
   }
   return ((s[0..i] + [Range(lo, hi)]) + s[j..]);
+}
+
+method firstStartingFrom(s: seq<Range>, i: Index, b: int) returns (res: Index)
+  requires (i <= |s|)
+  ensures (i <= res)
+  ensures (res <= |s|)
+  ensures forall k: nat :: ((i <= k) ==> (k < res) ==> (s[k].lo < b))
+  ensures ((res < |s|) ==> (b <= s[res].lo))
+{
+  var j := i;
+  while ((j < |s|) && (s[j].lo < b))
+    invariant (i <= j)
+    invariant (j <= |s|)
+    invariant forall k: nat :: ((i <= k) ==> (k < j) ==> (s[k].lo < b))
+    decreases (|s| - j)
+  {
+    j := (j + 1);
+  }
+  return j;
+}
+
+method removeRange(s: seq<Range>, a: int, b: int) returns (res: seq<Range>)
+  requires valid(s)
+  requires safeInt(a)
+  requires safeInt(b)
+  ensures valid(res)
+  ensures forall x: int :: (mem(res, x) <==> (mem(s, x) && !(((a <= x) && (x < b)))))
+{
+  if (a >= b) {
+    return s;
+  }
+  var i_t2 := firstEndingAtOrAfter(s, a);
+  var i := i_t2;
+  var i_t3 := firstStartingFrom(s, i, b);
+  var j := i_t3;
+  // The cut: everything before range i ends before a, everything from j
+  // on starts at or after b; what is left of ranges i..j is mid.
+  ghost var mid := trim(s, i, j, a, b);
+  ghost var r := (s[0..i] + mid) + s[j..];
+  ValidSorted(s);
+  assert |mid| <= 2;
+  assert |r| == i + |mid| + (|s| - j);
+  forall k | 0 <= k < |mid| ensures mid[k].lo < mid[k].hi && (0 < i ==> s[i - 1].hi < mid[k].lo) && (j < |s| ==> mid[k].hi < s[j].lo) {
+    assert i < j;
+    if 0 < i { assert s[i - 1].hi < a; assert s[i - 1].hi < s[i].lo; }
+    assert s[j - 1].lo < b;
+    if j < |s| { assert b <= s[j].lo; assert s[j - 1].hi < s[j].lo; }
+  }
+  forall k | 0 <= k && k + 1 < |mid| ensures mid[k].hi < mid[k + 1].lo {
+    assert mid[k].hi == a && mid[k + 1].lo == b;
+  }
+  forall k | 0 <= k < |r| ensures r[k].lo < r[k].hi {
+    if k < i { assert r[k] == s[k]; }
+    else if k < i + |mid| { assert r[k] == mid[k - i]; }
+    else { assert r[k] == s[k - i - |mid| + j]; }
+  }
+  forall k | 0 <= k && k + 1 < |r| ensures r[k].hi < r[k + 1].lo {
+    if k + 1 < i { assert r[k] == s[k] && r[k + 1] == s[k + 1]; }
+    else if k + 1 == i {
+      assert r[k] == s[i - 1];
+      if 0 < |mid| { assert r[k + 1] == mid[0]; }
+      else { assert r[k + 1] == s[j]; assert i - 1 < j; }
+    }
+    else if k + 1 < i + |mid| { assert r[k] == mid[k - i] && r[k + 1] == mid[k + 1 - i]; }
+    else if k + 1 == i + |mid| { assert r[k] == mid[|mid| - 1]; assert r[k + 1] == s[j]; }
+    else {
+      assert r[k] == s[k - i - |mid| + j] && r[k + 1] == s[k + 1 - i - |mid| + j];
+    }
+  }
+  ValidFromIntro(r, 0);
+  forall x: int ensures mem(r, x) <==> (mem(s, x) && !((a <= x) && (x < b))) {
+    MemFromIff(r, 0, x);
+    MemFromIff(s, 0, x);
+    if mem(r, x) {
+      var k :| 0 <= k < |r| && r[k].lo <= x < r[k].hi;
+      if k < i { assert r[k] == s[k]; assert s[k].hi < a; }
+      else if k < i + |mid| {
+        assert r[k] == mid[k - i];
+        assert i < j && a <= s[i].hi && s[j - 1].lo < b;
+        if r[k] == Range(s[i].lo, a) { assert s[i].lo <= x < s[i].hi; }
+        else { assert r[k] == Range(b, s[j - 1].hi); assert s[j - 1].lo <= x < s[j - 1].hi; }
+      } else {
+        var m := k - i - |mid| + j;
+        assert r[k] == s[m];
+        assert b <= s[j].lo;
+        if m > j { assert s[j].hi < s[m].lo; }
+      }
+      assert mem(s, x) && !(a <= x < b);
+    }
+    if mem(s, x) && !(a <= x < b) {
+      var k :| 0 <= k < |s| && s[k].lo <= x < s[k].hi;
+      if k < i { assert r[k] == s[k]; }
+      else if k >= j { assert r[k - j + i + |mid|] == s[k]; }
+      else if x < a {
+        if k > i { assert s[i].hi < s[k].lo; assert a <= s[i].hi; }
+        assert k == i;
+        assert mid[0] == Range(s[i].lo, a);
+        assert r[i] == mid[0];
+      } else {
+        assert s[j - 1].lo < b;
+        if k < j - 1 { assert s[k].hi < s[j - 1].lo; }
+        assert k == j - 1;
+        assert mid[|mid| - 1] == Range(b, s[j - 1].hi);
+        assert r[i + |mid| - 1] == mid[|mid| - 1];
+      }
+      assert mem(r, x);
+    }
+  }
+  var i_t4 := trim(s, i, j, a, b);
+  return ((s[0..i] + i_t4) + s[j..]);
 }
 
 // ---- Proof additions (hand-written): the recursive specs in index form ----

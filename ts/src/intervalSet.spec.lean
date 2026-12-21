@@ -116,3 +116,103 @@ theorem splice_get (s : Array Range) (i j k : Nat) (r : Range) (hij : i ≤ j) (
   · rw [Array.getElem_append_right (by simp; omega), Array.getElem_extract, getElem!_pos _ _ (by omega)]
     congr 1
     simp; omega
+
+/-! The array `removeRange` returns, `[...s.slice(0, i), ...mid, ...s.slice(j)]`. -/
+
+theorem splice2_size (s mid : Array Range) (i j : Nat) (hij : i ≤ j) (hj : j ≤ s.size) :
+    (s.extract 0 i ++ mid ++ s.extract j).size = i + mid.size + (s.size - j) := by
+  simp; omega
+
+theorem splice2_get (s mid : Array Range) (i j k : Nat) (hij : i ≤ j) (hj : j ≤ s.size)
+    (hk : k < i + mid.size + (s.size - j)) :
+    (s.extract 0 i ++ mid ++ s.extract j)[k]! =
+      if k < i then s[k]! else if k < i + mid.size then mid[k - i]! else s[k - i - mid.size + j]! := by
+  have hsz := splice2_size s mid i j hij hj
+  rw [getElem!_pos _ _ (by omega)]
+  split_ifs with h1 h2
+  · rw [Array.getElem_append_left (by simp; omega), Array.getElem_append_left (by simp; omega),
+      Array.getElem_extract, getElem!_pos _ _ (by omega)]
+    simp
+  · rw [Array.getElem_append_left (by simp; omega), Array.getElem_append_right (by simp; omega),
+      getElem!_pos _ _ (by omega)]
+    simp [show min i s.size = i by omega]
+  · rw [Array.getElem_append_right (by simp; omega), Array.getElem_extract, getElem!_pos _ _ (by omega)]
+    congr 1
+    simp; omega
+
+/-- What `trim` keeps of ranges `i..j`: each piece is non-empty, lies between
+    range `i - 1` and range `j`, and the two pieces are apart. -/
+theorem trim_valid (s : Array Range) (i j : Nat) (a b : Int)
+    (hv : Pure.valid s = true) (hab : a < b) (hj : j ≤ s.size)
+    (hbefore : ∀ k, k < i → s[k]!.hi < a) (hafter : ∀ k, i ≤ k → k < s.size → a ≤ s[k]!.hi)
+    (hin : ∀ k, i ≤ k → k < j → s[k]!.lo < b) (hnext : j < s.size → b ≤ s[j]!.lo) :
+    let mid := Pure.trim s i j a b
+    (∀ k, k < mid.size → mid[k]!.lo < mid[k]!.hi ∧ (0 < i → s[i - 1]!.hi < mid[k]!.lo) ∧
+        (j < s.size → mid[k]!.hi < s[j]!.lo)) ∧
+      (∀ k, k + 1 < mid.size → mid[k]!.hi < mid[k + 1]!.lo) := by
+  intro mid
+  have hlt := valid_hi_lt_lo s hv
+  have hne := ((valid_iff s).mp hv).1
+  by_cases hji : i ≥ j
+  · have : mid = #[] := by simp [mid, Pure.trim, hji]
+    simp [this]
+  · have e : ((↑j : ℤ) - 1).toNat = j - 1 := by omega
+    have h1 := hafter i (le_refl _) (by omega)
+    have h2 := hin (j - 1) (by omega) (by omega)
+    have h3 := hne (j - 1) (by omega)
+    have hp : 0 < i → s[i - 1]!.hi < s[i]!.lo := fun h => hlt (i - 1) i (by omega) (by omega)
+    have hq : 0 < i → s[i - 1]!.hi < a := fun h => hbefore (i - 1) (by omega)
+    have hr : j < s.size → s[j - 1]!.hi < s[j]!.lo := fun h => hlt (j - 1) j (by omega) h
+    simp only [mid, Pure.trim, ite_eq_right hji, e]
+    split_ifs with c1 c2 c2 <;> refine ⟨fun k hk => ?_, fun k hk => ?_⟩ <;> simp at hk <;>
+      (obtain rfl | rfl : k = 0 ∨ k = 1 := by omega) <;> simp at hk ⊢ <;> omega
+
+/-- `x` is in what `trim` keeps iff it is in one of ranges `i..j` and not in `[a, b)`. -/
+theorem trim_mem (s : Array Range) (i j : Nat) (a b x : Int)
+    (hv : Pure.valid s = true) (hj : j ≤ s.size)
+    (hafter : ∀ k, i ≤ k → k < s.size → a ≤ s[k]!.hi)
+    (hin : ∀ k, i ≤ k → k < j → s[k]!.lo < b) :
+    (∃ k, k < (Pure.trim s i j a b).size ∧ (Pure.trim s i j a b)[k]!.lo ≤ x ∧ x < (Pure.trim s i j a b)[k]!.hi) ↔
+      (∃ k, i ≤ k ∧ k < j ∧ s[k]!.lo ≤ x ∧ x < s[k]!.hi) ∧ ¬(a ≤ x ∧ x < b) := by
+  have hlt := valid_hi_lt_lo s hv
+  by_cases hji : i ≥ j
+  · simp only [Pure.trim, ite_eq_left hji]
+    constructor
+    · rintro ⟨k, hk, _⟩; simp at hk
+    · rintro ⟨⟨k, hk1, hk2, _⟩, _⟩; omega
+  · have e : ((↑j : ℤ) - 1).toNat = j - 1 := by omega
+    have h1 := hafter i (le_refl _) (by omega)
+    have h2 := hin (j - 1) (by omega) (by omega)
+    -- Below a, x can only be in range i; from b on, only in range j - 1.
+    have hlow : ∀ k, i ≤ k → k < j → s[k]!.lo ≤ x → x < a → k = i := by
+      intro k hk1 hk2 hx1 hx2
+      by_contra hne
+      have := hlt i k (by omega) (by omega)
+      omega
+    have hhigh : ∀ k, i ≤ k → k < j → x < s[k]!.hi → b ≤ x → k = j - 1 := by
+      intro k hk1 hk2 hx1 hx2
+      by_contra hne
+      have := hlt k (j - 1) (by omega) (by omega)
+      have := hin (j - 1) (by omega) (by omega)
+      omega
+    simp only [Pure.trim, ite_eq_right hji, e]
+    constructor
+    · rintro ⟨k, hk, hx1, hx2⟩
+      split_ifs at hk hx1 hx2 with c1 c2 c2 <;> simp at hk <;>
+        (obtain rfl | rfl : k = 0 ∨ k = 1 := by omega) <;> simp at hk hx1 hx2
+      all_goals first
+        | exact ⟨⟨i, le_refl _, by omega, by omega, by omega⟩, by omega⟩
+        | exact ⟨⟨j - 1, by omega, by omega, by omega, by omega⟩, by omega⟩
+    · rintro ⟨⟨k, hk1, hk2, hx1, hx2⟩, hx⟩
+      by_cases hxa : x < a
+      · have := hlow k hk1 hk2 hx1 hxa
+        subst this
+        refine ⟨0, ?_⟩
+        split_ifs with c1 c2 <;> simp <;> omega
+      · have := hhigh k hk1 hk2 hx2 (by omega)
+        subst this
+        split_ifs with c1 c2 c2
+        · exact ⟨1, by simp, by simp; omega⟩
+        · omega
+        · exact ⟨0, by simp, by simp; omega⟩
+        · omega

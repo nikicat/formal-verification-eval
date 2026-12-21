@@ -299,6 +299,7 @@ specs themselves, run in CI with the proofs:
 | Verus | `verus/spec_checks.rs`: three proof functions | `assert`s on `seq![…]` values |
 | Gobra | `go/sorted/spec_checks.go`: two ghost lemmas | calls such as `r := LowerBound(a, 3)` then `assert r == 0`, proved from the contract alone |
 | Perennial | — | `perennial/FvEval/Proof/SpecChecks.lean`: triples for calls on fixed inputs, proved by `wp_apply` of the spec alone |
+| LemmaScript | — | `ts/src/arith.contract.ts`: `isqrt(131072) === 362` and `isqrt(4294967295) === 65535`, in a file that imports `isqrt`, so Dafny sees only its contract |
 
 Gobra checks a call only against the callee's contract, so its spec tests
 are ordinary Go functions, which `go test` also runs. It has no test for
@@ -447,8 +448,8 @@ Aeneas cannot translate the queue. See [EVALUATION.md](EVALUATION.md).
 
 ## TypeScript
 
-`ts/src/intervalSet.ts` is the interval set's `contains` and `insertRange`
-in TypeScript, checked by two tools:
+`ts/src/intervalSet.ts` is the interval set's `contains`, `insertRange` and
+`removeRange` in TypeScript, checked by two tools:
 - **[LemmaScript](https://github.com/midspiral/LemmaScript)**, the
   TypeScript backend of [pdd-kit](https://github.com/githubnext/pdd-kit):
   the contracts are `//@` comments in the TypeScript. `lsc gen
@@ -461,12 +462,15 @@ in TypeScript, checked by two tools:
   checked by Dafny 4.11.
 - **[tla-ts](https://github.com/aidenybai/tla-ts)**:
   `intervalSet.tla.ts` imports the real code and model-checks every
-  sequence of inserts with bounds in 0..6 against an array of booleans.
+  sequence of inserts and removes with bounds in 0..6 against an array of
+  booleans.
 
 `ts/demo/` is a copy with the bug of `demo/src/interval_set.rs`: tla-ts
 finds it in two steps, and the proof of `src/` breaks on it at the same
 fact as in Lean and Verus, in both backends. `make ts` and `make ts-demo` run them. pdd-kit's
-own checks refuse the file; see [EVALUATION.md](EVALUATION.md).
+own checks refuse the file; `ts/pdd/` is the version they accept, and
+`ts/scripts/pdd-kit.sh` runs them, with pdd-kit's pinned tools. See
+[EVALUATION.md](EVALUATION.md).
 
 ## Async TypeScript
 
@@ -499,7 +503,9 @@ isolation level with fast-check's scheduler, one connection per
 transaction. The naive style loses updates at read committed and breaks
 the per-customer quota by write skew at repeatable read. `orders.tla.ts`
 models the isolation levels and finds the same, and `make ts` checks it
-per configuration.
+per configuration. `make ts-db-check` also runs the model and Postgres in
+lockstep (`orders.conformance.ts`): each statement must wait, abort or go
+on in both alike.
 
 `reservations/` is the same service in Rust, with threads for handlers.
 `make reservations-loom` runs every interleaving of every pair of
@@ -616,7 +622,7 @@ go/sorted/sorted_test.go         Go tests (run with -race)
 go/arith/                        Barrett and Montgomery reduction in Go, verified with Gobra and Perennial
 go/demo/demo.go                  the original buggy code in Go, and a racy insert
 go/demo/arith.go                 their planted bugs: m rounded up, three Newton steps
-scripts/boogie-time-limit.sh     a time limit per goal for the Gobra demo, which would run forever without it
+scripts/boogie-time-limit.sh     a time limit per goal for Gobra, whose false goals would run forever without it
 go/demo/race/main.go             the race, reproduced with goroutines
 go/pbt/pbt.go                    the Go specs as rapid properties, with two generators each
 go/pbt/pbt_test.go               runs them against the fixed code
@@ -642,6 +648,13 @@ ts/src/{arith,bst}.tla.ts        their tla-ts models
 ts/demo/{arith,bst}.*            the Rust demo's planted bugs in TypeScript; ports.pbt.ts runs fast-check on them
 ts/src/reservations.ts           an async reservation service over shared entities
 ts/src/stock.ts                  its pure step, proved with LemmaScript (Dafny)
+ts/src/arith.contract.ts         contract tests for isqrt, proved from its contract alone
+ts/src/orders.conformance.ts     the model of the isolation levels against Postgres, statement by statement
+ts/pdd/src/intervalSet.ts        the interval set rewritten until pdd-kit's report and trust gate accept it (ts/scripts/pdd-kit.sh)
+ts/src/intervalSet.check.ts      the interval set's specs as a fast-check property (intervalSet.test.ts, demo/ports.pbt.ts)
+ts/src/pump.ts                   an infusion pump's keypad, a UI reducer; pump.tla.ts checks every key sequence
+ts/demo/pump.ts                  the same with a mode-confusion bug: feature tests pass, tla-ts and fast-check find it
+ts/scripts/dafny-failing.py      which Dafny declarations fail, for the demo check
 ts/src/reservations.check.ts     the fast-check scheduler property, for the code and the demos
 ts/src/reservations.test.ts      runs it against the real code (node --test)
 ts/src/reservations.tla.ts       the tla-ts model: one step per await, three handlers

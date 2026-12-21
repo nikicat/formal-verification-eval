@@ -7,8 +7,10 @@
  *   An `UPDATE` waits for the row's lock; a conditional `UPDATE` then
  *   re-reads the latest committed row (Postgres's EvalPlanQual).
  * - **repeatable read**: snapshot isolation. Reads come from a snapshot
- *   taken at `begin`; an `UPDATE` of a row that another transaction
- *   changed since the snapshot aborts (first updater wins).
+ *   taken at the transaction's first statement, not at `begin` (as
+ *   Postgres does: `orders.conformance.ts` found the difference); an
+ *   `UPDATE` of a row that another transaction changed since the snapshot
+ *   aborts (first updater wins).
  * - **serializable**: repeatable read, plus a check at commit that nothing
  *   the transaction read has changed since its snapshot. That is
  *   serializable but stricter than Postgres's SSI, which aborts only on
@@ -53,7 +55,7 @@ let pc: Pc[] = ["idle", "idle"];
 let cust: number[] = [0, 0];
 let sku: number[] = [0, 0];
 let qty: number[] = [0, 0];
-// The snapshot taken at begin, of the rows this transaction touches.
+// The snapshot taken at the first statement, of the rows this transaction touches.
 let snapStock = [0, 0];
 let snapSum = [0, 0];
 let snapItemVer = [0, 0];
@@ -90,17 +92,22 @@ const end = (t: Txn, next: Pc) => {
 const abort = (t: Txn) => end(t, "begin"); // serialization failure: retry
 const refuse = (t: Txn) => end(t, "done"); // rollback: no stock, or over quota
 
+/** Takes `t`'s snapshot: Postgres does at a transaction's first statement. */
+const snapshotNow = (t: Txn) => {
+  snapStock = set(snapStock, t, stock[sku[t]]);
+  snapSum = set(snapSum, t, sumOf(cust[t]));
+  snapItemVer = set(snapItemVer, t, itemVer[sku[t]]);
+  snapCustVer = set(snapCustVer, t, custVer[cust[t]]);
+};
+
 export const step = (t: Txn) => {
   const at = pc[t];
   const s = sku[t];
   const c = cust[t];
   if (at === "begin") {
-    snapStock = set(snapStock, t, stock[s]);
-    snapSum = set(snapSum, t, sumOf(c));
-    snapItemVer = set(snapItemVer, t, itemVer[s]);
-    snapCustVer = set(snapCustVer, t, custVer[c]);
     pc = set(pc, t, STYLE === "naive" ? "readStock" : "lockCust");
   } else if (at === "readStock") {
+    snapshotNow(t); // the first statement of the naive style
     // select stock from items where sku = $1
     const v = snapshotted ? snapStock[t] : stock[s];
     seen = set(seen, t, v);
@@ -116,6 +123,7 @@ export const step = (t: Txn) => {
   } else if (at === "lockCust") {
     // select id from customers where id = $1 for update
     if (custLock[c] !== -1 && custLock[c] !== t) return; // waits
+    snapshotNow(t); // the first statement of the locking style
     if (snapshotted && custVer[c] !== snapCustVer[t]) return abort(t);
     custLock = set(custLock, c, t);
     pc = set(pc, t, "lockedSum");
@@ -154,6 +162,9 @@ export const step = (t: Txn) => {
 };
 
 const quiet = () => pc.every((x) => x === "idle" || x === "done");
+
+/** The state, for `orders.conformance.ts`, which runs the model next to Postgres. */
+export const snapshot = () => ({ stock: [...stock], held: [...held], pc: [...pc] });
 
 /** Once both are done, each item's stock and reservations add up to what it had. */
 export const stockConserved = () =>
