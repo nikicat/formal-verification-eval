@@ -159,17 +159,17 @@ type Check struct {
 }
 
 // Checks lists every property, each with its plain and its informed
-// generator.
+// generator, then the blind checks of blind.go.
 func Checks() []Check {
 	edges := rapid.SampledFrom([]uint32{0, 1, 1<<32 - 2, 1<<32 - 1})
-	return []Check{
+	return append([]Check{
 		{"Isqrt", "plain", isqrtProp(rapid.Uint32())},
 		{"Isqrt", "informed", isqrtProp(rapid.OneOf(edges, rapid.Uint32()))},
 		{"LowerBound", "plain", lowerBoundProp(rapid.Uint32(), rapid.Uint32(), 20)},
 		{"LowerBound", "informed", lowerBoundProp(rapid.Uint32Range(0, 9), rapid.Uint32Range(0, 11), 8)},
 		{"IntervalSet", "plain", intervalSetProp(rapid.Uint32())},
 		{"IntervalSet", "informed", intervalSetProp(rapid.Uint32Range(0, 31))},
-	}
+	}, BlindChecks()...)
 }
 
 func (c Check) String() string { return c.Function + "/" + c.Generator }

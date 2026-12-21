@@ -275,8 +275,12 @@ whose correctness is not a property of the code alone.
   structures, with all proofs written by one agent, using the existing
   proofs as patterns. The ratios between tools are indicative; the
   absolute times are not those of a person new to the tools.
-- **PBT's generators were written knowing where the bugs are**, which is a
-  best case for PBT.
+- **PBT's informed generators were written knowing where the bugs are.**
+  Generators written blind, by a fresh agent from the specs alone, found
+  every planted bug in Go and TypeScript, and 7 of 8 in Rust: the one it
+  missed is the bug nobody planted, and it found Montgomery's, which the
+  informed generators miss (EVALUATION.md, "Generators written blind").
+  A blind agent still knows the classic bugs of each kind of code.
 - **The Lean proofs could likely be shorter** with more of Aeneas's
   automation. The same goes for the Perennial proofs, which were a first
   use of its tactics, without Mathlib.
