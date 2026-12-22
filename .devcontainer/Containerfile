@@ -1,5 +1,5 @@
 # The development image: every toolchain the Makefile drives, for amd64 and arm64 alike. Each tool
-# is pinned by version and checksum. Where a tool publishes no arm64 Linux build, the arm64 image
+# is pinned by version and checksum. All but Flux, which `make flux-setup` builds from source. Where a tool publishes no arm64 Linux build, the arm64 image
 # runs the same tool differently, and the comment there says how.
 
 # Z3 4.12.1, the one Dafny's release bundles: the release's binary on amd64, built from the same

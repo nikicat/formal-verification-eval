@@ -55,6 +55,16 @@ MUTATIONS = {
          "    &&& 0 <= r <= s.len()\n    &&& forall|i: int| 0 <= i < r ==> s[i] < x\n",
          "    &&& 0 <= r <= s.len()\n"),
     ],
+    "flux": [
+        (ISQRT, "drop a conjunct", "flux/src/specs.rs",
+         "u32{r: r * r <= n && n < (r + 1) * (r + 1)};", "u32{r: r * r <= n};"),
+        (ISQRT, "add a precondition", "flux/src/specs.rs",
+         "(r + 1) * (r + 1)};", "(r + 1) * (r + 1)} requires n < 65536;"),
+        (ISQRT, "unsatisfiable precondition", "flux/src/specs.rs",
+         "(r + 1) * (r + 1)};", "(r + 1) * (r + 1)} requires n < 0;"),
+        (LB, "drop a conjunct", "flux/src/lower_bound.rs",
+         "r <= s.len && (k < r => at(s.elems, k) < x)\n", "r <= s.len\n"),
+    ],
     "gobra": [
         (ISQRT, "drop a conjunct", "go/sorted/sorted.go",
          "// @ ensures integer(r) * integer(r) <= integer(n)\n// @ ensures integer(n) < (integer(r) + 1) * (integer(r) + 1)\n",
@@ -116,6 +126,7 @@ TS_PATH = f'PATH="{os.environ.get("DAFNY_DIR", pathlib.Path.home() / ".local/sha
 CHECKS = {
     "lean": [("proof and spec checks", "make verify"), ("demo check", "make demo-check")],
     "verus": [("proof and spec checks", "make verus"), ("demo check", "make verus-demo-check")],
+    "flux": [("proof and contract tests", "make flux"), ("demo check", "make flux-demo-check")],
     "gobra": [("proof and spec checks", "make gobra"), ("demo check", "make gobra-demo-check")],
     "perennial": [("proof and spec checks", "make goose"), ("demo check", "make goose-demo-check")],
     "lemmascript": [

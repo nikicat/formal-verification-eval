@@ -2,7 +2,7 @@
 # Fails if the verified code uses an escape hatch: something that tells the
 # verifier to accept a fact or a function without checking it. Every tool
 # has some, and each one is a place where a proof can be "green" without
-# proving anything. The demo code (demo/, verus/demo.rs, go/demo/,
+# proving anything. The demo code (demo/, verus/demo.rs, flux/demo/, go/demo/,
 # lean/PlaygroundBuggy/, ts/demo/, perennial/FvEval/Demo/) is not checked: it is expected to fail anyway.
 #
 # Lean is also checked semantically by `make verify` (#print axioms); this
@@ -30,6 +30,25 @@ check Verus '\bexternal_body\b|\bexternal_fn_specification\b|\bassume_specificat
 # what holds whenever it returns is.
 check Verus '\bexternal_body\b|\bexternal_fn_specification\b|\bassume_specification\b|verifier::external\b|\bassume\s*\(|\badmit\s*\(' \
 	verus/reservations.rs
+
+# Flux: bodies, facts or whole items taken on trust. All of them are in
+# flux/src/trusted.rs: one axiom, one property and one trusted impl. Strict
+# overflow checking must stay on: it is off by default, and then Flux
+# accepts an isqrt that overflows.
+FLUX_HATCH='\btrusted(_impl|_derive)?\b(?!::|;)|\bignore\b|\baxiom\b|\bproperty\b|\bproven_externally\b|\bextern_spec\b|\bassume_parametric\b|\bno_panic\b|\bshould_fail\b|\bcheck_overflow\b|\ballow_'
+check Flux "^(?!\s*//).*($FLUX_HATCH)" $(ls flux/src/*.rs | grep -v '/trusted\.rs$')
+n=$(grep -c -P "^(?!\s*//).*($FLUX_HATCH)" flux/src/trusted.rs)
+if [ "$n" -ne 3 ]; then
+	echo "check-trusted: flux/src/trusted.rs has $n assumptions, not the 3 it documents" >&2
+	status=1
+fi
+for f in flux/Cargo.toml flux/demo/Cargo.toml; do
+	if ! grep -q '^check-overflow = "strict"$' "$f"; then
+		echo "check-trusted: $f does not turn overflow checking on" >&2
+		status=1
+	fi
+done
+check Flux '^\s*(trusted|ignore|trusted-impl|lean|allow-)|metadata\.flux\.' flux/Cargo.toml
 
 # Gobra: `trusted` skips a function body; `assume` and `inhale` add facts.
 check Gobra '\btrusted\b|@\s*assume\b|^\s*assume\b|\binhale\b' \

@@ -11,6 +11,11 @@
 #                     verus/lib.rs (an annotated copy of the other functions)
 #   make verus-demo   verus/demo.rs, the buggy code: expected to fail
 #
+# Flux, on flux/ (see README, "Flux: refinement types"):
+#   make flux-setup   build Flux at the commit in flux/flux-version (once, ~4 min)
+#   make flux         refinement types on src/lib.rs, and two transcriptions
+#   make flux-demo    flux/demo, the buggy code: expected to fail
+#
 # Gobra (Go), on go/ (see README, "Go: Gobra"):
 #   make gobra        Go tests (with -race), then verify go/sorted and go/arith
 #   make gobra-demo   go/demo, the buggy code and a racy insert: expected to fail
@@ -43,6 +48,7 @@
 #   make check-fresh       the checked-in generated Lean matches the Rust code
 #   make demo-check        the demo still fails, with exactly one error per known bug
 #   make verus-demo-check  the same, for Verus
+#   make flux-demo-check   the same, for Flux, and it still accepts what it cannot see
 #   make gobra-demo-check  the same, for Gobra
 #   make loom-demo-check   loom still reports both planted bugs of spsc/
 #   make ts-demo-check     every tool still finds each bug planted in ts/demo
@@ -54,7 +60,7 @@
 export PATH := $(HOME)/.elan/bin:$(PATH)
 LAKE := cd lean && lake
 
-.PHONY: all test extract verify demo check-fresh demo-check verus verus-demo verus-demo-check ts-db ts-db-stop ts-db-check \
+.PHONY: flux flux-setup flux-demo flux-demo-check all test extract verify demo check-fresh demo-check verus verus-demo verus-demo-check ts-db ts-db-stop ts-db-check \
   gobra gobra-demo gobra-demo-check goose-tools goose-gen goose goose-demo goose-demo-check model differential differential-demo differential-demo-check check-trusted spec-mutations report-page pbt-demo plausible-demo go-pbt-demo \
   loom loom-demo-check spsc-demo reservations-loom reservations-stress ts-setup ts ts-demo ts-demo-check
 
@@ -194,6 +200,34 @@ loom-demo-check:
 	@n=0; for t in $(LOOM_PLANTED); do \
 	  ($(LOOM) -- --ignored --exact $$t 2>&1 | grep -q 'Causality violation') && n=$$((n + 1)); done; \
 	  echo "loom: $$n planted bugs reported (expected 2)"; test "$$n" -eq 2
+
+# Flux, built from source: its dated releases are deleted after 30 days.
+# FLUX_HOME is where Flux looks for its own files, and where flux-setup
+# installs them.
+FLUX_VERSION := $(shell cat flux/flux-version)
+export FLUX_HOME ?= $(HOME)/.local/share/flux/$(FLUX_VERSION)
+# A limit per function, in seconds: a nonlinear goal can run forever.
+CARGO_FLUX := PATH="$(FLUX_HOME)/sysroot/bin:$$PATH" FLUXFLAGS=-Ffixpoint-timeout=60 cargo flux
+# The functions Flux must have checked. A pattern in Cargo.toml's `include`
+# that matches nothing is not an error, so a renamed function would
+# silently be skipped.
+FLUX_CHECKED := 13
+
+flux-setup:
+	scripts/flux-setup.sh
+
+# `touch`: cargo does not repeat the summary of an unchanged crate.
+flux:
+	cd flux && cargo test -q --locked --lib tests::
+	@touch flux/src/lib.rs; cd flux && out=$$($(CARGO_FLUX) 2>&1); s=$$?; printf '%s\n' "$$out"; test $$s -eq 0 && \
+	  { printf '%s\n' "$$out" | grep -q ' functions processed: $(FLUX_CHECKED) checked;' || \
+	  { echo "flux: expected $(FLUX_CHECKED) functions checked" >&2; exit 1; }; }
+
+flux-demo:
+	-@touch flux/demo/src/lib.rs; cd flux/demo && $(CARGO_FLUX) 2>&1 | sed -n '/^error/,$$p'
+
+flux-demo-check:
+	scripts/flux-demo-check.sh
 
 # Gobra runs from its container image (it ships no binaries), pinned by
 # digest: v26.09. CONTAINER can be docker or podman.
