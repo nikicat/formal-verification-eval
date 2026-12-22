@@ -212,6 +212,14 @@ index, passed as an extra argument, and `insert_sorted` has none. The three
 assumptions this takes are in `flux/src/trusted.rs`. `cargo test` compares
 both transcriptions with the shipped code.
 
+`flux/lean` uses Flux's **Lean mode**, which accepts quantifiers: Flux
+writes what must hold as a Lean proposition, and the proof is written by
+hand (`flux/lean/lean_proofs/LeanProofs/User/`). It proves `lower_bound`,
+`insert_sorted` and all of `IntervalSet` (for `u32`) in full, on
+transcriptions that `cargo test` compares with the shipped code. The
+planted bugs in `flux/lean/src/demo.rs` are proved *unable* to meet their
+specs. Run it with `make flux-lean`.
+
 `flux/demo` has the planted bugs, all rejected: both `isqrt` overflows,
 both `lower_bound` bugs, PR #1's, and Barrett's rounded-up `m`
 (`make flux-demo`). `flux/demo/src/gaps.rs` is wrong code that Flux
@@ -328,7 +336,7 @@ specs themselves, run in CI with the proofs:
 |---|---|---|
 | Lean | `lean/Playground/SpecChecks.lean`: three theorems, also in the axiom check | `example`s about `Sorted`, `IsLowerBound` and the `insert_sorted` postcondition |
 | Verus | `verus/spec_checks.rs`: three proof functions | `assert`s on `seq![…]` values |
-| Flux | — | `flux/src/contract.rs`: `isqrt` on two inputs and `lower_bound` on `[3, 3, 3]`, proved from the specs alone |
+| Flux | — | `flux/src/contract.rs`: `isqrt` on two inputs and `lower_bound` on `[3, 3, 3]`, proved from the specs alone; `flux/lean/src/contract.rs`: the same for `insert_sorted` and `IntervalSet` |
 | Gobra | `go/sorted/spec_checks.go`: two ghost lemmas | calls such as `r := LowerBound(a, 3)` then `assert r == 0`, proved from the contract alone |
 | Perennial | — | `perennial/FvEval/Proof/SpecChecks.lean`: triples for calls on fixed inputs, proved by `wp_apply` of the spec alone |
 | LemmaScript | — | `ts/src/arith.contract.ts`: `isqrt(131072) === 362` and `isqrt(4294967295) === 65535`, in a file that imports `isqrt`, so Dafny sees only its contract |
@@ -607,9 +615,12 @@ flux/src/{lower_bound,barrett}.rs  transcriptions with full specs, and Barrett's
 flux/src/trusted.rs              everything these proofs assume
 flux/src/contract.rs             contract tests; tests.rs compares the transcriptions with src/
 flux/demo/                       the planted bugs under the same specs, and wrong code Flux accepts (gaps.rs)
+flux/lean/src/                   Lean mode: full specs of lower_bound, insert_sorted and IntervalSet, and planted bugs (demo.rs)
+flux/lean/lean_proofs/           …and their Lean proofs, in LeanProofs/User (the rest is generated)
 flux/flux-version                the Flux commit used locally and in CI
 scripts/flux-setup.sh            builds it (make flux-setup)
 scripts/flux-demo-check.sh       checks that the demo fails in exactly the expected functions
+scripts/flux-lean-axioms.sh      checks the axioms of the Lean proofs, which Flux does not
 src/interval_set.rs              IntervalSet<T>: a set as sorted, disjoint ranges, with its Verus contracts…
 src/interval_set/proofs.rs       …the Verus lemmas that prove them (compiled by Verus only)…
 src/interval_set/order.rs        …and T's order, with the laws of a total order proved for it
@@ -777,7 +788,7 @@ cd - && make verus
 `make flux-setup` builds Flux at the commit in `flux/flux-version`, with
 the nightly Rust it needs, into `~/.local/share/flux` (about 4 minutes);
 then `make flux`. It is built from source because Flux deletes its dated
-releases after 30 days.
+releases after 30 days. `make flux-lean` also needs elan.
 
 Gobra needs only Docker (or `make gobra CONTAINER=podman`): the Makefile
 runs its container image, pinned by digest, and Go for the tests.
@@ -803,12 +814,13 @@ release build into `~/.local/share/dafny/` (needs `gh`); then `make ts`.
   (`trusted`/`assume`/`inhale` in Gobra, `external_body`/`assume`/`admit`
   in Verus, `sorry`/`axiom`/`native_decide` in Lean). Each of these makes a
   proof pass without checking it. Flux's three documented assumptions are
-  allowed, in `flux/src/trusted.rs` only.
+  allowed, in `flux/src/trusted.rs` only, and in `flux/lean` one trusted
+  type, in `src/vector.rs`.
 - **Verus verification**: downloads the Verus release in
   `verus/verus-version` and its Rust toolchain, then `make verus` and
   `make verus-demo-check`.
-- **Flux refinement types**: builds Flux (cached), then `make flux` and
-  `make flux-demo-check`.
+- **Flux refinement types**: builds Flux (cached), then `make flux`,
+  `make flux-demo-check` and `make flux-lean`.
 - **Gobra verification (Go)**: `make gobra` (`go vet`, `go test -race`,
   Gobra on `go/sorted`) and `make gobra-demo-check`.
 - **Goose and Perennial (Go)**: `lean-action` builds `perennial/`

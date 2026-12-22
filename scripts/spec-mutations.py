@@ -65,6 +65,16 @@ MUTATIONS = {
         (LB, "drop a conjunct", "flux/src/lower_bound.rs",
          "r <= s.len && (k < r => at(s.elems, k) < x)\n", "r <= s.len\n"),
     ],
+    "flux-lean": [
+        (LB, "loosen a shared definition", "flux/lean/src/defs.rs",
+         "        && forall i { 0 <= i && i < r => get(a, i) < x }\n", ""),
+        (LB, "unsatisfiable precondition", "flux/lean/src/sorted.rs",
+         "x, r)} requires sorted(v.elems, v.len))]", "x, r)} requires sorted(v.elems, v.len) && v.len < 0)]"),
+        ("insert_sorted", "loosen a shared definition", "flux/lean/src/defs.rs",
+         "\n        && forall i { p <= i && i < n => get(new, i + 1) == get(old, i) }", ""),
+        (VALID, "loosen a shared definition", "flux/lean/src/defs.rs",
+         "\n        && forall i { 0 <= i && i < n - 1 => hi(s, i) < lo(s, i + 1) }", ""),
+    ],
     "gobra": [
         (ISQRT, "drop a conjunct", "go/sorted/sorted.go",
          "// @ ensures integer(r) * integer(r) <= integer(n)\n// @ ensures integer(n) < (integer(r) + 1) * (integer(r) + 1)\n",
@@ -127,6 +137,7 @@ CHECKS = {
     "lean": [("proof and spec checks", "make verify"), ("demo check", "make demo-check")],
     "verus": [("proof and spec checks", "make verus"), ("demo check", "make verus-demo-check")],
     "flux": [("proof and contract tests", "make flux"), ("demo check", "make flux-demo-check")],
+    "flux-lean": [("proof, contract tests and demo", "make flux-lean")],
     "gobra": [("proof and spec checks", "make gobra"), ("demo check", "make gobra-demo-check")],
     "perennial": [("proof and spec checks", "make goose"), ("demo check", "make goose-demo-check")],
     "lemmascript": [

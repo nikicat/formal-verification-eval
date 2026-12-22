@@ -15,6 +15,7 @@
 #   make flux-setup   build Flux at the commit in flux/flux-version (once, ~4 min)
 #   make flux         refinement types on src/lib.rs, and two transcriptions
 #   make flux-demo    flux/demo, the buggy code: expected to fail
+#   make flux-lean    flux/lean: full specs, proved in Lean from what Flux exports
 #
 # Gobra (Go), on go/ (see README, "Go: Gobra"):
 #   make gobra        Go tests (with -race), then verify go/sorted and go/arith
@@ -60,7 +61,7 @@
 export PATH := $(HOME)/.elan/bin:$(PATH)
 LAKE := cd lean && lake
 
-.PHONY: flux flux-setup flux-demo flux-demo-check all test extract verify demo check-fresh demo-check verus verus-demo verus-demo-check ts-db ts-db-stop ts-db-check \
+.PHONY: flux flux-lean flux-setup flux-demo flux-demo-check all test extract verify demo check-fresh demo-check verus verus-demo verus-demo-check ts-db ts-db-stop ts-db-check \
   gobra gobra-demo gobra-demo-check goose-tools goose-gen goose goose-demo goose-demo-check model differential differential-demo differential-demo-check check-trusted spec-mutations report-page pbt-demo plausible-demo go-pbt-demo \
   loom loom-demo-check spsc-demo reservations-loom reservations-stress ts-setup ts ts-demo ts-demo-check
 
@@ -222,6 +223,16 @@ flux:
 	@touch flux/src/lib.rs; cd flux && out=$$($(CARGO_FLUX) 2>&1); s=$$?; printf '%s\n' "$$out"; test $$s -eq 0 && \
 	  { printf '%s\n' "$$out" | grep -q ' functions processed: $(FLUX_CHECKED) checked;' || \
 	  { echo "flux: expected $(FLUX_CHECKED) functions checked" >&2; exit 1; }; }
+
+# flux/lean: the obligations Flux exports, and the Lean proofs of them. Its
+# planted bugs are in the same crate, proved unable to meet their specs.
+FLUX_LEAN_CHECKED := 18
+flux-lean:
+	cd flux/lean && cargo test -q --locked --lib tests::
+	@touch flux/lean/src/lib.rs; cd flux/lean && out=$$($(CARGO_FLUX) 2>&1); s=$$?; printf '%s\n' "$$out"; test $$s -eq 0 && \
+	  { printf '%s\n' "$$out" | grep -q ' functions processed: $(FLUX_LEAN_CHECKED) checked;' || \
+	  { echo "flux-lean: expected $(FLUX_LEAN_CHECKED) functions checked" >&2; exit 1; }; }
+	scripts/flux-lean-axioms.sh
 
 flux-demo:
 	-@touch flux/demo/src/lib.rs; cd flux/demo && $(CARGO_FLUX) 2>&1 | sed -n '/^error/,$$p'

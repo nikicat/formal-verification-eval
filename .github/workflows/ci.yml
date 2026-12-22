@@ -75,6 +75,16 @@ jobs:
         run: make flux
       - name: Demo still finds the known bugs
         run: make flux-demo-check
+      # Only installs Lean: Flux writes the files that `lake build` needs.
+      - name: Install Lean
+        uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
+        with:
+          lake-package-directory: flux/lean/lean_proofs
+          auto-config: false
+          use-mathlib-cache: false
+          use-github-cache: false
+      - name: Lean proofs of what Flux exports, and that the planted bugs fail
+        run: make flux-lean
 
   # The same functions in Go (go/sorted), plus a mutex-shared sorted set
   # and the Barrett and Montgomery reducers (go/arith),
