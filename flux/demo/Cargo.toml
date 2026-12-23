@@ -1,0 +1,35 @@
+[package]
+name = "flux-demo"
+version = "0.1.0"
+edition = "2024"
+description = "The planted bugs, under the same Flux specs: expected to fail."
+
+[workspace]
+
+[package.metadata.flux]
+enabled = true
+# Off by default! Without it, Flux accepts the buggy isqrt of demo/ against
+# its full spec.
+check-overflow = "strict"
+# What is checked: these files, and the functions of the buggy crate that
+# have a spec. A pattern that matches nothing is not an error, so `make
+# flux-demo-check` compares the failures by function.
+include = [
+    "src/barrett.rs",
+    "src/contract.rs",
+    "src/gaps.rs",
+    "src/lower_bound.rs",
+    "src/pr1.rs",
+    "def:code::isqrt",
+    "def:code::lower_bound",
+]
+
+[dependencies]
+# The attributes, and Flux's specs for core and alloc. The same commit as
+# flux/flux-version, which the checker is built from.
+flux-rs = { git = "https://github.com/flux-rs/flux", rev = "94a22733fc198adc88b5f84855c2846dea4874d6" }
+flux-core = { git = "https://github.com/flux-rs/flux", rev = "94a22733fc198adc88b5f84855c2846dea4874d6" }
+flux-alloc = { git = "https://github.com/flux-rs/flux", rev = "94a22733fc198adc88b5f84855c2846dea4874d6" }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(flux)', 'cfg(verus_keep_ghost)', 'cfg(verus_verify_core)'] }

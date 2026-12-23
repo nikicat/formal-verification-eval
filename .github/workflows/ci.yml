@@ -56,6 +56,26 @@ jobs:
       - name: Demo still finds the known bugs
         run: make verus-demo-check
 
+  # Refinement types on the shipped src/lib.rs (flux/), and flux/demo, the
+  # same specs on the buggy code.
+  flux:
+    name: Flux refinement types
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Built from source at the pinned commit: Flux deletes its dated
+      # releases after 30 days.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/share/flux
+          key: flux-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('flux/flux-version', 'scripts/flux-setup.sh') }}
+      - name: Build Flux (when not cached)
+        run: make flux-setup
+      - name: Proofs, and the transcriptions against the shipped code
+        run: make flux
+      - name: Demo still finds the known bugs
+        run: make flux-demo-check
+
   # The same functions in Go (go/sorted), plus a mutex-shared sorted set
   # and the Barrett and Montgomery reducers (go/arith),
   # verified with Gobra; go/demo has the original bugs and a racy insert.

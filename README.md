@@ -17,7 +17,9 @@ shows the exact fact that is no longer true.
 
 The same functions and specs are also verified with
 [Verus](https://github.com/verus-lang/verus), an SMT-based Rust verifier, for
-comparison: see [Aeneas vs Verus](#aeneas-vs-verus). And in Go, with
+comparison: see [Aeneas vs Verus](#aeneas-vs-verus); and, up to what its
+types can say, with [Flux](https://github.com/flux-rs/flux) (see
+[Flux: refinement types](#flux-refinement-types)). And in Go, with
 [Gobra](https://github.com/viperproject/gobra) (see [Go: Gobra](#go-gobra))
 and with goose and [Perennial](https://github.com/mit-pdos/perennial) (see
 [Go: Goose and Perennial](#go-goose-and-perennial)).
@@ -188,6 +190,35 @@ Their effort, checking time and trusted base are compared in
 [EVALUATION.md](EVALUATION.md#results-the-three-functions), and when to
 pick which in [REPORT.md](REPORT.md#by-language).
 
+## Flux: refinement types
+
+`flux/` checks the same functions with
+[Flux](https://github.com/flux-rs/flux) (UC San Diego and others), which
+adds refinement types to Rust: `usize{r: r <= n}` is a `usize` that is at
+most `n`. An SMT solver checks them, and most loop invariants are inferred.
+The specs are *detached* (`flux/src/specs.rs`), so they are about the
+shipped `src/lib.rs` as it is, and the same specs run on `demo/src/lib.rs`.
+
+| | Proved | About |
+|---|---|---|
+| `isqrt` | the full spec, from one line and two hints for the loop invariant | the shipped file |
+| `lower_bound`, `insert_sorted` | no overflow, every index in bounds; the range of the result, and the new length | the shipped file |
+| `lower_bound` | the full spec | a transcription, `flux/src/lower_bound.rs` |
+| Barrett reduction | the full spec | a transcription, `flux/src/barrett.rs` |
+
+What a slice *contains* is hard to say in Flux: its SMT mode refuses an
+unbounded `forall`. So `lower_bound`'s full spec is about one arbitrary
+index, passed as an extra argument, and `insert_sorted` has none. The three
+assumptions this takes are in `flux/src/trusted.rs`. `cargo test` compares
+both transcriptions with the shipped code.
+
+`flux/demo` has the planted bugs, all rejected: both `isqrt` overflows,
+both `lower_bound` bugs, PR #1's, and Barrett's rounded-up `m`
+(`make flux-demo`). `flux/demo/src/gaps.rs` is wrong code that Flux
+*accepts*: a function that never returns, and the buggy `isqrt` with
+overflow checking off, which is the default. See
+[EVALUATION.md](EVALUATION.md#flux-refinement-types).
+
 ## Go: Gobra
 
 `go/sorted` has the same functions in Go, with the same specs, plus
@@ -297,6 +328,7 @@ specs themselves, run in CI with the proofs:
 |---|---|---|
 | Lean | `lean/Playground/SpecChecks.lean`: three theorems, also in the axiom check | `example`s about `Sorted`, `IsLowerBound` and the `insert_sorted` postcondition |
 | Verus | `verus/spec_checks.rs`: three proof functions | `assert`s on `seq![…]` values |
+| Flux | — | `flux/src/contract.rs`: `isqrt` on two inputs and `lower_bound` on `[3, 3, 3]`, proved from the specs alone |
 | Gobra | `go/sorted/spec_checks.go`: two ghost lemmas | calls such as `r := LowerBound(a, 3)` then `assert r == 0`, proved from the contract alone |
 | Perennial | — | `perennial/FvEval/Proof/SpecChecks.lean`: triples for calls on fixed inputs, proved by `wp_apply` of the spec alone |
 | LemmaScript | — | `ts/src/arith.contract.ts`: `isqrt(131072) === 362` and `isqrt(4294967295) === 65535`, in a file that imports `isqrt`, so Dafny sees only its contract |
@@ -569,6 +601,15 @@ verus/lib.rs                     the same functions and specs, verified with Ver
 verus/concurrent.rs              threads sharing the sorted Vec behind a lock with an invariant
 verus/spec_checks.rs             checks on the Verus specs
 verus/demo.rs                    the original buggy code under the Verus specs, and a racy insert
+flux/src/lib.rs                  Flux: the shipped src/lib.rs as a module, and its detached specs…
+flux/src/specs.rs                …those that flux/demo shares
+flux/src/{lower_bound,barrett}.rs  transcriptions with full specs, and Barrett's lemmas.rs
+flux/src/trusted.rs              everything these proofs assume
+flux/src/contract.rs             contract tests; tests.rs compares the transcriptions with src/
+flux/demo/                       the planted bugs under the same specs, and wrong code Flux accepts (gaps.rs)
+flux/flux-version                the Flux commit used locally and in CI
+scripts/flux-setup.sh            builds it (make flux-setup)
+scripts/flux-demo-check.sh       checks that the demo fails in exactly the expected functions
 src/interval_set.rs              IntervalSet<T>: a set as sorted, disjoint ranges, with its Verus contracts…
 src/interval_set/proofs.rs       …the Verus lemmas that prove them (compiled by Verus only)…
 src/interval_set/order.rs        …and T's order, with the laws of a total order proved for it
@@ -733,6 +774,11 @@ cd - && make verus
 
 `make verus` looks for it there; set `VERUS` to point elsewhere.
 
+`make flux-setup` builds Flux at the commit in `flux/flux-version`, with
+the nightly Rust it needs, into `~/.local/share/flux` (about 4 minutes);
+then `make flux`. It is built from source because Flux deletes its dated
+releases after 30 days.
+
 Gobra needs only Docker (or `make gobra CONTAINER=podman`): the Makefile
 runs its container image, pinned by digest, and Go for the tests.
 
@@ -750,16 +796,19 @@ release build into `~/.local/share/dafny/` (needs `gh`); then `make ts`.
 
 ## CI
 
-`.github/workflows/ci.yml` runs five jobs:
+`.github/workflows/ci.yml` runs seven jobs:
 
 - **Rust tests**: `cargo test` for both crates, and `make check-trusted`:
   the verified code may not use any of the verifiers' escape hatches
   (`trusted`/`assume`/`inhale` in Gobra, `external_body`/`assume`/`admit`
   in Verus, `sorry`/`axiom`/`native_decide` in Lean). Each of these makes a
-  proof pass without checking it.
+  proof pass without checking it. Flux's three documented assumptions are
+  allowed, in `flux/src/trusted.rs` only.
 - **Verus verification**: downloads the Verus release in
   `verus/verus-version` and its Rust toolchain, then `make verus` and
   `make verus-demo-check`.
+- **Flux refinement types**: builds Flux (cached), then `make flux` and
+  `make flux-demo-check`.
 - **Gobra verification (Go)**: `make gobra` (`go vet`, `go test -race`,
   Gobra on `go/sorted`) and `make gobra-demo-check`.
 - **Goose and Perennial (Go)**: `lean-action` builds `perennial/`

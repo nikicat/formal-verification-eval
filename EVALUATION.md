@@ -35,6 +35,7 @@ measurements, as of December 2026; the verdict across languages is in
 |---|---|---|---|
 | [Aeneas](https://github.com/AeneasVerif/aeneas) + Lean 4 | Rust | Charon extracts the Rust; Aeneas translates it into pure Lean functions; you prove the specs in Lean with tactics. | Aeneas `b89ab1e` (nightly release), Lean v4.36.0 |
 | [Verus](https://github.com/verus-lang/verus) | Rust | Specs, invariants and proof hints are annotations on the Rust code (inside `verus! {}`); Z3 proves them. | 0.2026.12.13 |
+| [Flux](https://github.com/flux-rs/flux) | Rust | Refinement types on function signatures, attached or detached; liquid-fixpoint infers loop invariants from templates, and Z3 checks them. | `94a2273` (December 17, 2026), liquid-fixpoint 0.9.6.3.9, Z3 4.15.3 |
 | [Gobra](https://github.com/viperproject/gobra) | Go | Specs are Go comments (`// @ …`); Gobra encodes them into Viper; Z3 (via Silicon) or Boogie (via Carbon) proves them. | v26.09, Carbon backend |
 | [Goose](https://github.com/goose-lang/goose) + [Perennial](https://github.com/mit-pdos/perennial) | Go | goose translates the Go into GooseLang, a model of Go in Lean 4; you prove Iris separation-logic triples about it, with Perennial's tactics. | Perennial `24604b5` (its Lean 4 port, with goose), Lean v4.37.0 |
 | [LemmaScript](https://github.com/midspiral/LemmaScript) | TypeScript | Specs are `//@` comments; `lsc` translates the file into Lean (Velvet 2) or Dafny; you prove the obligations. | 0.6.23, Lean v4.35.0 |
@@ -1390,6 +1391,7 @@ tools, Gobra most of it).
 | Verus, first | ❌ nothing | ❌ nothing | ❌ nothing | ✅ spec checks: the uniqueness lemma and the "PR #1's answer is rejected" check |
 | Verus, with contract tests | ✅ contract test | ✅ contract test | ✅ contract test | ✅ |
 | Gobra | ✅ spec check | ✅ spec check | ✅ spec check | ✅ spec check |
+| Flux, with contract tests | ✅ contract test | ✅ contract test | ✅ contract test | ✅ contract test (in the transcription) |
 | Goose + Perennial, first | 🟡 the proof breaks: a `⟨…⟩` pattern assumed the spec's shape | ❌ nothing | ❌ nothing | 🟡 the proof breaks, likewise |
 | Goose + Perennial, with contract tests | ✅ (the old pattern still breaks first) | ✅ contract test | ✅ contract test | ✅ (likewise) |
 | LemmaScript (Dafny), first | ❌ nothing | ❌ nothing: `lsc regen` merges the new `requires` into the hand-written proof, which still verifies | ❌ nothing | not run |
@@ -1455,6 +1457,83 @@ So the countermeasure is cheap: for each function, a spec check that
 contract alone, as `go/sorted/spec_checks.go` does and as Lean and Verus
 now do; for a property, a few wrong implementations it must reject.
 LemmaScript has no such check here.
+
+## Flux: refinement types
+
+[Flux](https://github.com/flux-rs/flux) was tried on the three functions
+and Barrett reduction, in `flux/`. It was not tried on Montgomery, the BST's
+or `IntervalSet`'s specs, the idioms, or anything concurrent.
+
+| | No overflow, index in bounds | Full spec |
+|---|---|---|
+| `isqrt` | proved with no annotation | proved on the shipped file: 1 line of spec, 2 invariant hints |
+| `lower_bound` | proved with no annotation | proved in a transcription, with an extra argument, a trusted slice wrapper and an axiom |
+| `insert_sorted` | proved, given 1 line on `lower_bound`'s result | **not stated**: see below |
+| Barrett | needs `1 < q` and the bounds on `m` | proved in a transcription: 4 lemmas (15 lines), 5 calls to them, 1 trusted fact about `>>` |
+
+**With no annotations at all.** Flux on the whole of `src/`, with overflow
+checking on and no spec, took about a second (measured once, not in CI: take
+`include` out of `flux/Cargo.toml`, and the specs out of `flux/src/`):
+- In 17 of the 23 functions it checked, no arithmetic overflows, no index
+  is out of bounds and nothing divides by zero. That includes
+  everything in `bst.rs`, `isqrt` and `lower_bound`.
+- The other six are correct when called as intended, but for reasons the
+  types do not say:
+  `insert_sorted`, `Barrett::new` and `reduce`, Montgomery's `reduce`, and
+  `IntervalSet`'s `splice` and `trim`.
+- On the buggy `isqrt` and `lower_bound`, it finds three of the four
+  original bugs, the unplanted overflow included. The fourth, a wrong
+  index, needs a spec.
+
+The other provers check the same operations, but on code with loops they
+need the invariants written, or, with Aeneas, proved by hand, before a
+failure means anything.
+
+**What it cannot say, or does not notice:**
+- **No unbounded `forall` with the SMT solver.** Flux answers "unbounded
+  quantifiers are only supported with the lean backend". `lower_bound`'s
+  spec is therefore about one index `k`, an argument the code ignores;
+  since `k` is arbitrary, this is the same statement. "Sorted" is an axiom
+  that defines it.
+- **That trick does not reach `insert_sorted`.** Its loop moves
+  `v[i - 1]` to `v[i]`, so what is known at `k` after a step depends on
+  what was known at `k - 1` before it, and the invariant has to be about
+  all indices at once. This is an argument, not an experiment, and it
+  should hold for `IntervalSet` too.
+- **Overflow checking is off by default.** Without
+  `check-overflow = "strict"`, Flux accepts the buggy `isqrt` against its
+  full spec (`flux/demo/src/gaps.rs`). `make check-trusted` checks the
+  setting.
+- **Panics inside library calls are not tracked** by default. Flux has a
+  `no-panic` setting for that, not tried here.
+- **Termination is not checked.** A function that loops forever meets any
+  spec (`gaps.rs` again). Unlike in Perennial, the `isqrt` hang does not
+  get through, because the overflow behind it is an error.
+- **An `include` pattern that matches nothing is silent**, so a renamed
+  function would stop being checked. `make flux` counts the functions.
+
+**Barrett needed the human insight again.** With the bounds as the struct's
+invariant and nothing else, the solver ran for over 50 s on `reduce` with
+no answer. One function per nonlinear step, each with an empty body, takes
+the whole crate to about 2 s. The steps are those of the Verus proof.
+
+**Detached specs avoid the copy.** `flux/src/lib.rs` includes the shipped
+`src/lib.rs` as a module, `verus!` blocks and all, and the specs are in
+another file. The demo includes `demo/src/lib.rs` in the same way, under
+the same specs. A detached spec cannot add a statement to a body, though,
+so a proof that needs a lemma call needs a transcription. To stable Rust
+the annotations are nothing, so `cargo test` compares both transcriptions
+with the shipped functions.
+
+**Maturity.** Flux calls itself a prototype. It needs one exact nightly
+Rust, and its dated releases are deleted after 30 days, so `make
+flux-setup` builds it from a pinned commit. liquid-fixpoint is not pinned:
+Flux's installer takes its rolling release, and two installs of the same
+Flux commit got different builds of it.
+
+**Not tried: its Lean mode**, which exports a function's obligations as
+Lean theorems and accepts unbounded quantifiers. It would be the way to
+`insert_sorted` and `IntervalSet`.
 
 ## Gobra v26.09: the problems met
 
