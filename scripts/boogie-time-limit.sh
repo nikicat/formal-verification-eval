@@ -27,4 +27,8 @@ while :; do
   if [ "$seed" -ge "$tries" ] || ! grep -q 'timed out' "$out"; then break; fi
 done
 cat "$out"
+# Without this, Gobra takes a Boogie that crashed for one that found no
+# (further) errors.
+grep -q '^Boogie program verifier finished with' "$out" ||
+  echo "Boogie stopped before it was finished (exit status $status)"
 exit $status

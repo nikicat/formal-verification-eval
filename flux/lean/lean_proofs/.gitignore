@@ -1,0 +1,4 @@
+# Written by Flux on every run; the hand-written half is in User/.
+/LeanProofs/Flux/
+/LeanProofs/Basic.lean
+/.lake/

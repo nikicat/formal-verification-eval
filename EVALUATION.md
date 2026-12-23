@@ -357,7 +357,7 @@ planted bugs.
 - **A false goal looks like a hard one.** The one wrong constant in the
   Montgomery proof (a multiplier of 8 where 1 was right, so a precondition
   was false) showed up as a timeout, not as an error. The three-step Montgomery of the demo does too: the
-  proof that `q·qinv ≡ -1 (mod 2³²)` is false, and Z3 searches for ever.
+  proof that `q·qinv ≡ -1 (mod 2³²)` is false, and Z3 mostly searches until stopped.
   `make gobra` and `make gobra-demo-check` give Boogie a limit per goal
   (`scripts/boogie-time-limit.sh`); Gobra then reports "timed out", as an
   internal error that names the function but no line. Verus has a
@@ -370,8 +370,18 @@ planted bugs.
   at random. So `make gobra` gives each goal 120 s and reruns a run that
   timed out with another Z3 seed, up to 3 times; a goal that cannot be
   proved times out on every try. The demo, whose three-step Montgomery
-  must time out, gets one 60 s try, and `make gobra-demo-check` two
+  mostly times out, gets one 60 s try, and `make gobra-demo-check` two
   attempts: a goal that should fail at once also, rarely, times out.
+- **Even which way a false goal fails varies.** Alone, the three-step
+  Montgomery timed out with each of 6 seeds. In whole runs, where goals
+  share Z3 processes, it mostly does too, but once Z3 found the false
+  precondition, and once in CI it ended early without a timeout. The demo
+  check required a timeout, so it failed on that. It now compares which
+  errors are reported, and accepts either way of rejecting this one.
+- **Gobra takes a crashed Boogie for a clean one.** If Boogie exits with an
+  error and no output, Gobra reports 0 errors. `boogie-time-limit.sh` now
+  prints a line when Boogie's closing summary is missing, which Gobra
+  counts as an error.
 - **One lemma was most of the tail.** `go/sorted`'s division lemma
   (`LemmaDiv`, `q·m ≤ n < q·m + m`) took 37 s, 63 s or under 1 s, by Z3
   seed, and over 15 minutes in one parallel run. Stated with the
@@ -1461,15 +1471,17 @@ LemmaScript has no such check here.
 ## Flux: refinement types
 
 [Flux](https://github.com/flux-rs/flux) was tried on the three functions
-and Barrett reduction, in `flux/`. It was not tried on Montgomery, the BST's
-or `IntervalSet`'s specs, the idioms, or anything concurrent.
+and Barrett reduction, in `flux/`, and in its Lean mode on `IntervalSet`
+too, in `flux/lean`. It was not tried on Montgomery, the BST's specs, the
+idioms, or anything concurrent.
 
-| | No overflow, index in bounds | Full spec |
-|---|---|---|
-| `isqrt` | proved with no annotation | proved on the shipped file: 1 line of spec, 2 invariant hints |
-| `lower_bound` | proved with no annotation | proved in a transcription, with an extra argument, a trusted slice wrapper and an axiom |
-| `insert_sorted` | proved, given 1 line on `lower_bound`'s result | **not stated**: see below |
-| Barrett | needs `1 < q` and the bounds on `m` | proved in a transcription: 4 lemmas (15 lines), 5 calls to them, 1 trusted fact about `>>` |
+| | No overflow, index in bounds | Full spec, SMT mode | Full spec, Lean mode |
+|---|---|---|---|
+| `isqrt` | proved with no annotation | proved on the shipped file: 1 line of spec, 2 invariant hints | not needed |
+| `lower_bound` | proved with no annotation | proved in a transcription, with an extra argument, a trusted slice wrapper and an axiom | proved in a transcription, with a trusted vector and no axiom |
+| `insert_sorted` | proved, given 1 line on `lower_bound`'s result | **not stated**: see below | proved: sorted, and `x` inserted at one place |
+| Barrett | needs `1 < q` and the bounds on `m` | proved in a transcription: 4 lemmas (15 lines), 5 calls to them, 1 trusted fact about `>>` | not tried |
+| `IntervalSet` | needs specs in `splice` and `trim` | not stated | proved for `u32`, all of it: `contains`, `insert_range`, `remove_range` |
 
 **With no annotations at all.** Flux on the whole of `src/`, with overflow
 checking on and no spec, took about a second (measured once, not in CI: take
@@ -1498,8 +1510,8 @@ failure means anything.
 - **That trick does not reach `insert_sorted`.** Its loop moves
   `v[i - 1]` to `v[i]`, so what is known at `k` after a step depends on
   what was known at `k - 1` before it, and the invariant has to be about
-  all indices at once. This is an argument, not an experiment, and it
-  should hold for `IntervalSet` too.
+  all indices at once. This is an argument, not an experiment; Lean mode
+  (below) is the way around it.
 - **Overflow checking is off by default.** Without
   `check-overflow = "strict"`, Flux accepts the buggy `isqrt` against its
   full spec (`flux/demo/src/gaps.rs`). `make check-trusted` checks the
@@ -1531,9 +1543,69 @@ flux-setup` builds it from a pinned commit. liquid-fixpoint is not pinned:
 Flux's installer takes its rolling release, and two installs of the same
 Flux commit got different builds of it.
 
-**Not tried: its Lean mode**, which exports a function's obligations as
-Lean theorems and accepts unbounded quantifiers. It would be the way to
-`insert_sorted` and `IntervalSet`.
+### Flux's Lean mode
+
+With `lean = "check"`, a function marked `#[proven_externally]` does not go
+to the SMT solver. Flux writes its obligation as one Lean proposition, in
+which every unknown it would have inferred, the loop invariants among them,
+is an existential, and then has Lean check a proof written by hand. The
+rest of a crate can stay with SMT. `flux/lean` is in Lean 4.36 without
+Mathlib or other packages.
+
+**It removes the limit.** `lower_bound`, `insert_sorted` and the whole of
+`IntervalSet` are proved in full, with ordinary quantified specs: no extra
+argument, no axiom. What is assumed is one trusted vector type
+(five methods), whose elements are three small Lean definitions.
+
+| Lines, no comments or blanks | |
+|---|---|
+| Lean, `lower_bound` and `insert_sorted` | ~120 |
+| Lean, `IntervalSet` for `u32` | ~480 (Aeneas's proof, for any ordered type and with Mathlib: ~690) |
+| Lean, contract tests and planted bugs | ~85 |
+
+So the effort is a Lean proof's, not Flux's usual one. What Flux adds over
+plain Lean is that the obligation comes from Rust types: no model of the
+code to read, and no steps for the ownership or the control flow.
+
+**A planted bug can be proved a bug.** With `#[should_fail]` Flux exports
+the *negation* of the obligation. `flux/lean/src/demo.rs` has PR #1's
+`lower_bound`, an `insert_sorted` that overwrites an element, and a merge
+that leaves touching ranges apart; for each, about ten lines of Lean show
+with one input that no invariant can make it meet its spec. The other
+demos here only show that a proof fails, which may also mean "too hard".
+
+**What it does not check, or gets wrong** (at this commit):
+- **Any axiom is accepted.** Flux looks for `sorry` in what a proof rests
+  on, and for nothing else. With `axiom cheat : False` in the proof file,
+  `cargo flux` reported success. `scripts/flux-lean-axioms.sh` allows only
+  Lean's three standard axioms, and was seen to reject that proof.
+- **It can write Lean that does not compile.** A spec function over
+  `Map<int, Range>` lacks the import of `Range`, because the search for
+  dependencies skips the built-in `Map` (`Sort::deps` in
+  `lib/liquid-fixpoint/src/constraint.rs`). A second `defs!` in one module
+  gives a file name starting with a digit. An opaque sort, and a single
+  `defs!`, avoid both. Neither can make a wrong proof pass.
+- **Termination is still not checked.**
+
+**The proofs are more fragile than SMT's.** Swapping the two branches of
+`if v < x` in `lower_bound`, with the condition negated, changes nothing in
+its behaviour. The SMT proof passed as it was; the Lean proof failed. Its
+invariant was still right: the last step used the condition by its form,
+and asking `omega` for it instead, in two places, repaired the proof (the
+version here has that). The
+witnesses are also given by position: making the vector generic added
+unknowns, and both sorted proofs had to be rewritten for that alone.
+This is one refactoring on one function, tried once.
+
+**Spec drift.** `scripts/spec-mutations.py flux-lean` makes four edits: two
+to `lower_bound`'s spec, one to `insert_sorted`'s, one to `valid`. All are
+caught. The first three fail a contract test. The last breaks the lemmas
+that everything about `IntervalSet` rests on, and so shows nothing about
+its contract test.
+
+**So when?** When most of a crate is fine with Flux's SMT mode and a few
+functions need quantifiers. For `IntervalSet` as a whole, Verus proves the
+shipped, generic file, and Flux a `u32` transcription.
 
 ## Gobra v26.09: the problems met
 

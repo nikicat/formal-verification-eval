@@ -42,7 +42,34 @@ if [ "$n" -ne 3 ]; then
 	echo "check-trusted: flux/src/trusted.rs has $n assumptions, not the 3 it documents" >&2
 	status=1
 fi
-for f in flux/Cargo.toml flux/demo/Cargo.toml; do
+
+# flux/lean: one trusted impl, the vector. What its specs mean by the
+# elements of a vector is three Lean definitions, in lean_proofs/LeanProofs/
+# User/Struct and Fun. `proven_externally` is no hatch there: `make flux-lean`
+# checks the Lean proofs, and their axioms. `should_fail` is for the planted
+# bugs of demo.rs only.
+LEAN_HATCH='\btrusted(_impl|_derive)?\b(?!::|;)|\bignore\b|\baxiom\b|\bproperty\b|\bextern_spec\b|\bassume_parametric\b|\bno_panic\b|\bcheck_overflow\b|\ballow_'
+check Flux "^(?!\s*//).*($LEAN_HATCH)" $(ls flux/lean/src/*.rs | grep -v '/vector\.rs$')
+check Flux '^(?!\s*//).*\bshould_fail\b' $(ls flux/lean/src/*.rs | grep -v '/demo\.rs$')
+n=$(grep -c -P "^(?!\s*//).*($LEAN_HATCH)" flux/lean/src/vector.rs)
+if [ "$n" -ne 1 ]; then
+	echo "check-trusted: flux/lean/src/vector.rs has $n assumptions, not the one it documents" >&2
+	status=1
+fi
+n=$(ls flux/lean/lean_proofs/LeanProofs/User/Struct/*.lean flux/lean/lean_proofs/LeanProofs/User/Fun/*.lean | wc -l)
+if [ "$n" -ne 3 ]; then
+	echo "check-trusted: flux/lean gives $n Lean definitions to Flux's specs, not the 3 it documents" >&2
+	status=1
+fi
+check Lean '\bsorry\b|\badmit\b|^\s*axiom\b|\bnative_decide\b|\bimplemented_by\b|@\[extern' \
+	$(find flux/lean/lean_proofs/LeanProofs/User -name '*.lean')
+if ! grep -q '^lean = "check"$' flux/lean/Cargo.toml; then
+	echo "check-trusted: flux/lean/Cargo.toml does not check the Lean proofs" >&2
+	status=1
+fi
+check Flux '^\s*(trusted|ignore|trusted-impl|lean-|allow-|include)|metadata\.flux\.' flux/lean/Cargo.toml
+
+for f in flux/Cargo.toml flux/demo/Cargo.toml flux/lean/Cargo.toml; do
 	if ! grep -q '^check-overflow = "strict"$' "$f"; then
 		echo "check-trusted: $f does not turn overflow checking on" >&2
 		status=1

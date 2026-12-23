@@ -1,0 +1,6 @@
+name = "lean_proofs"
+defaultTargets = ["LeanProofs"]
+
+[[lean_lib]]
+name = "LeanProofs"
+globs = ["LeanProofs.+"]

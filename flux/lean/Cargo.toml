@@ -1,0 +1,30 @@
+[package]
+name = "flux-lean-proofs"
+version = "0.1.0"
+edition = "2024"
+description = "Full specs with quantifiers, checked by Flux and proved in Lean."
+
+[workspace]
+
+[package.metadata.flux]
+enabled = true
+# Off by default! Without it, Flux accepts the buggy isqrt of demo/ against
+# its full spec.
+check-overflow = "strict"
+# Functions marked #[proven_externally] are not given to the SMT solver: Flux
+# writes what must hold as a Lean proposition, and has Lean check the proof.
+lean = "check"
+
+[dependencies]
+# The attributes, and Flux's specs for core and alloc. The same commit as
+# flux/flux-version, which the checker is built from.
+flux-rs = { git = "https://github.com/flux-rs/flux", rev = "94a22733fc198adc88b5f84855c2846dea4874d6" }
+flux-core = { git = "https://github.com/flux-rs/flux", rev = "94a22733fc198adc88b5f84855c2846dea4874d6" }
+flux-alloc = { git = "https://github.com/flux-rs/flux", rev = "94a22733fc198adc88b5f84855c2846dea4874d6" }
+
+[dev-dependencies]
+# For the verus! macro in ../../src, which the tests compile.
+vstd = "=0.0.0-2026-12-13-1030"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(flux)', 'cfg(verus_keep_ghost)', 'cfg(verus_verify_core)'] }
