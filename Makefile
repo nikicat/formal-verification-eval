@@ -253,8 +253,8 @@ GOBRA_FLAGS := --overflow --backend CARBON --noStreamErrors \
 # A time limit per goal, with retries (see scripts/boogie-time-limit.sh):
 # without one, a goal Z3 cannot refute runs forever. A timeout is reported
 # as an internal error that names the function ("Verification of
-# 'F_..._F' timed out"), with no line. The demo has a goal that must time
-# out, so it gets one shorter try.
+# 'F_..._F' timed out"), with no line. The demo has a goal that mostly
+# times out, so it gets one shorter try.
 GOBRA_RUN = $(CONTAINER) run --rm -v $(CURDIR)/go:/work:Z \
   -v $(CURDIR)/scripts/boogie-time-limit.sh:/boogie-time-limit.sh:Z \
   -e BOOGIE_TIME_LIMIT=$(1) -e BOOGIE_TRIES=$(2) $(GOBRA_IMAGE) \
@@ -270,23 +270,13 @@ gobra:
 	$(GOBRA) -p /work/arith
 
 # Expected to fail: one error per bug (the four original ones, a race, and
-# Barrett's rounded-up m), plus a timeout for the three-step Montgomery.
+# Barrett's rounded-up m), plus, mostly, a timeout for the three-step Montgomery.
 gobra-demo:
 	-$(GOBRA_DEMO) -p /work/demo 2>&1 | grep -P -A1 "$(GOBRA_ERRORS)|$(GOBRA_TIMEOUT)"
 	cd go && go run ./demo/race
 
-GOBRA_DEMO_BUGS := 6
-# Two attempts: a goal that should fail at once sometimes takes longer than
-# the limit instead (see scripts/boogie-time-limit.sh), and is then counted
-# as a timeout rather than as its error.
 gobra-demo-check:
-	@for try in 1 2; do \
-	  out=$$($(GOBRA_DEMO) -p /work/demo 2>&1); \
-	  n=$$(printf '%s\n' "$$out" | grep -c -P '$(GOBRA_ERRORS)'); \
-	  t=$$(printf '%s\n' "$$out" | grep -c -P "^stdin.bpl.*$(GOBRA_TIMEOUT)"); \
-	  echo "gobra demo: $$n errors (expected $(GOBRA_DEMO_BUGS)), $$t timeout (expected 1)"; \
-	  test "$$n" -eq $(GOBRA_DEMO_BUGS) && test "$$t" -eq 1 && exit 0; \
-	done; exit 1
+	@scripts/gobra-demo-check.sh $(GOBRA_DEMO) -p /work/demo
 
 # Goose and Perennial (perennial/). The first `lake build` builds Perennial
 # itself: about 13 minutes, 57 CPU-minutes.

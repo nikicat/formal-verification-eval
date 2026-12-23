@@ -357,7 +357,7 @@ planted bugs.
 - **A false goal looks like a hard one.** The one wrong constant in the
   Montgomery proof (a multiplier of 8 where 1 was right, so a precondition
   was false) showed up as a timeout, not as an error. The three-step Montgomery of the demo does too: the
-  proof that `q·qinv ≡ -1 (mod 2³²)` is false, and Z3 searches for ever.
+  proof that `q·qinv ≡ -1 (mod 2³²)` is false, and Z3 mostly searches until stopped.
   `make gobra` and `make gobra-demo-check` give Boogie a limit per goal
   (`scripts/boogie-time-limit.sh`); Gobra then reports "timed out", as an
   internal error that names the function but no line. Verus has a
@@ -370,8 +370,18 @@ planted bugs.
   at random. So `make gobra` gives each goal 120 s and reruns a run that
   timed out with another Z3 seed, up to 3 times; a goal that cannot be
   proved times out on every try. The demo, whose three-step Montgomery
-  must time out, gets one 60 s try, and `make gobra-demo-check` two
+  mostly times out, gets one 60 s try, and `make gobra-demo-check` two
   attempts: a goal that should fail at once also, rarely, times out.
+- **Even which way a false goal fails varies.** Alone, the three-step
+  Montgomery timed out with each of 6 seeds. In whole runs, where goals
+  share Z3 processes, it mostly does too, but once Z3 found the false
+  precondition, and once in CI it ended early without a timeout. The demo
+  check required a timeout, so it failed on that. It now compares which
+  errors are reported, and accepts either way of rejecting this one.
+- **Gobra takes a crashed Boogie for a clean one.** If Boogie exits with an
+  error and no output, Gobra reports 0 errors. `boogie-time-limit.sh` now
+  prints a line when Boogie's closing summary is missing, which Gobra
+  counts as an error.
 - **One lemma was most of the tail.** `go/sorted`'s division lemma
   (`LemmaDiv`, `q·m ≤ n < q·m + m`) took 37 s, 63 s or under 1 s, by Z3
   seed, and over 15 minutes in one parallel run. Stated with the
