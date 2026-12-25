@@ -1,0 +1,5 @@
+.blood/
+# Copied from ../fv by make blood-demo and blood-demo-check: the same tests, run against the bugs.
+/props_tests.blood
+/pump_tests.blood
+/unit_tests.blood

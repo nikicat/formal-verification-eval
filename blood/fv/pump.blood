@@ -1,0 +1,75 @@
+namespace fv
+
+// The keypad of an infusion pump, ported from ../../ts/src/pump.ts: the
+// user types a number, and `enter` stores it as the rate (mL/h) or as the
+// volume to infuse (mL), whichever mode the pump is in. `mode` switches
+// between the two. The display shows the typed number, or the stored one,
+// next to its unit. The safety property: the unit on the display is the
+// unit of the mode the pump is in. pump_tests.blood checks it in every
+// reachable state, with pkg/verify.
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Mode { Rate, Volume }
+
+@derive(Eq, Hash, Show)
+pub struct Pump {
+    mode: Mode
+    /// What is being typed, or "" between entries.
+    entry: str
+    rate: u64
+    volume: u64
+    /// The display: a number and its unit.
+    shown: str
+    unit: str
+}
+
+@derive(Copy, Eq, Show)
+pub enum Key { Digit(u8), ModeKey, Enter, Clear }
+
+/// Entries longer than this are ignored, as a keypad with a short display does.
+pub const MAX_DIGITS: u64 = 3u64
+
+pub fn unit_of(m: Mode) -> str {
+    match m { .Rate => "mL/h", .Volume => "mL" }
+}
+
+pub fn other(m: Mode) -> Mode {
+    match m { .Rate => .Volume, .Volume => .Rate }
+}
+
+fn Pump.stored(p: Pump, m: Mode) -> u64 {
+    match m { .Rate => p.rate, .Volume => p.volume }
+}
+
+pub fn Pump.initial() -> Pump {
+    Pump { mode: .Rate, entry: "", rate: 0u64, volume: 0u64, shown: "0", unit: unit_of(.Rate) }
+}
+
+pub fn Pump.step(p: Pump, k: Key) -> Pump {
+    match k {
+        .Digit(d) => {
+            if p.entry.len() >= MAX_DIGITS { return p.clone() }
+            let entry = if p.entry == "0" { "$d" } else { "${p.entry}$d" }
+            Pump { shown: entry.clone(), entry, ..p.clone() }
+        },
+        .ModeKey => {
+            let mode = other(p.mode)
+            // A half-typed number stays on the display, now for the other mode.
+            if p.entry != "" { return Pump { mode, unit: unit_of(mode), ..p.clone() } }
+            Pump { mode, shown: "${p.stored(mode)}", unit: unit_of(mode), ..p.clone() }
+        },
+        .Enter => {
+            if p.entry == "" { return p.clone() }
+            let v = std.num.parse_u64(p.entry) ?? 0u64 // `entry` is 1 to 3 digits
+            let next = match p.mode { .Rate => Pump { rate: v, ..p.clone() }, .Volume => Pump { volume: v, ..p.clone() } }
+            Pump { entry: "", shown: "$v", ..next }
+        },
+        .Clear => Pump { entry: "", shown: "${p.stored(p.mode)}", ..p.clone() },
+    }
+}
+
+/// The display shows the unit of the mode the pump is in.
+pub fn Pump.unit_matches_mode(p: Pump) -> bool { p.unit == unit_of(p.mode) }
+
+/// Between entries, the display shows the stored value of the current mode.
+pub fn Pump.idle_shows_stored(p: Pump) -> bool { p.entry != "" || p.shown == "${p.stored(p.mode)}" }

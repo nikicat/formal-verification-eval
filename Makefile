@@ -53,6 +53,10 @@
 #   make loom-demo-check   loom still reports both planted bugs of spsc/
 #   make ts-demo-check     every tool still finds each bug planted in ts/demo
 #   make differential-demo-check  the model still finds the planted interval-set bug
+#   make blood-setup       install the Blood release that blood/blood-version names
+#   make blood             the Blood port (blood/fv): unit tests, properties, the pump in every state
+#   make blood-demo        the Blood properties against the planted bugs (blood/demo), 20 runs each
+#   make blood-demo-check  the Blood demo still finds the planted bugs it found
 #   make check-trusted     no verifier escape hatches (trusted, assume, sorry…) in verified code
 #   make spec-mutations    weaken each spec in turn, see which checks notice (~1 h; not in CI)
 #   make report-page       the one-page summary of REPORT.md, in target/report-page/
@@ -62,7 +66,8 @@ LAKE := cd lean && lake
 
 .PHONY: flux flux-setup flux-demo flux-demo-check all test extract verify demo check-fresh demo-check verus verus-demo verus-demo-check ts-db ts-db-stop ts-db-check \
   gobra gobra-demo gobra-demo-check goose-tools goose-gen goose goose-demo goose-demo-check model differential differential-demo differential-demo-check check-trusted spec-mutations report-page pbt-demo plausible-demo go-pbt-demo \
-  loom loom-demo-check spsc-demo reservations-loom reservations-stress ts-setup ts ts-demo ts-demo-check
+  loom loom-demo-check spsc-demo reservations-loom reservations-stress ts-setup ts ts-demo ts-demo-check \
+  blood-setup blood-fetch blood blood-demo blood-demo-check
 
 all: test extract verify
 
@@ -440,3 +445,29 @@ ts-demo-check:
 	  s=$$?; rm -f ts/demo/*_TTrace_*; test $$s -eq 0
 	@cd ts && node demo/ports.pbt.ts >/dev/null && \
 	  echo "ts demo: fast-check finds the ports' bugs, the interval set's and the pump's, and the NTT moduli miss Montgomery's"
+
+# Blood (blood/). The container sets BLOOD_HOME; elsewhere `make blood-setup`
+# installs into it. Every run does all its work: BLOOD_NO_VERDICT_CACHE
+# keeps Blood from skipping tests whose result it has cached.
+BLOOD_HOME ?= $(HOME)/.local/share/blood/$(shell cat blood/blood-version)
+BLOOD_ENV := PATH=$(BLOOD_HOME):$$PATH BLOOD_NO_VERDICT_CACHE=1
+
+blood-setup:
+	BLOOD_HOME=$(BLOOD_HOME) scripts/blood-setup.sh
+
+# pkg/verify, at the commit and hash package.lock pins: the lock files
+# must not change (`--frozen` refuses a first fetch).
+blood-fetch:
+	cd blood/fv && $(BLOOD_ENV) blood pkg fetch
+	cd blood/demo && $(BLOOD_ENV) blood pkg fetch
+	git diff --exit-code -- blood/fv/package.lock blood/demo/package.lock
+
+blood: blood-fetch
+	cd blood/fv && $(BLOOD_ENV) blood test
+	cd blood/fv && $(BLOOD_ENV) blood test --seeds 0:2000
+
+blood-demo: blood-fetch
+	$(BLOOD_ENV) scripts/blood-pbt.py
+
+blood-demo-check: blood-fetch
+	$(BLOOD_ENV) scripts/blood-demo-check.sh

@@ -218,3 +218,20 @@ jobs:
         run: make ts-demo-check
       - name: Races between transactions, per isolation level, on Postgres
         run: make ts-db-check
+
+  # isqrt, lower_bound, the interval set and the pump in Blood (blood/fv),
+  # with run-time contracts, properties and pkg/verify models; blood/demo is
+  # the same with the planted bugs.
+  blood:
+    name: Blood (contracts, properties, pkg/verify)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Clang and lld, which Blood builds native code with
+        run: sudo apt-get install -y --no-install-recommends clang lld
+      - name: Blood (pinned release, checked against blood/blood.sha256)
+        run: make blood-setup
+      - name: Tests, properties, the pump in every reachable state
+        run: make blood
+      - name: Demo still finds the planted bugs
+        run: make blood-demo-check

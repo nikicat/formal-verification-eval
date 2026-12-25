@@ -1,0 +1,110 @@
+namespace fv
+
+// ../demo runs a copy of this file against the planted bug.
+
+// ---- The feature tests of ../../ts/src/pump.check.ts ----
+
+fn press(keys: [Key]) -> Pump {
+    let p = Pump.initial()
+    for k in keys { p = p.step(k) }
+    p
+}
+
+test "pump feature tests" {
+    let s = press([Key.Digit(1u8), Key.Digit(2u8), Key.Digit(5u8), Key.Enter])
+    assert s.rate == 125u64 && s.shown == "125" && s.unit == "mL/h"
+    s = press([Key.ModeKey, Key.Digit(5u8), Key.Digit(0u8), Key.Enter])
+    assert s.volume == 50u64 && s.shown == "50" && s.unit == "mL"
+    s = s.step(Key.ModeKey)
+    assert s.shown == "0" && s.unit == "mL/h"
+    s = press([Key.Digit(1u8), Key.Digit(2u8), Key.Enter, Key.Digit(9u8), Key.Clear])
+    assert s.rate == 12u64 && s.shown == "12" && s.entry == ""
+    s = press([Key.Digit(1u8), Key.Digit(2u8), Key.Digit(3u8), Key.Digit(4u8), Key.Digit(5u8), Key.Enter])
+    assert s.rate == 123u64
+}
+
+// ---- Every reachable state, through the real reducer ----
+//
+// As ../../ts/src/pump.tla.ts: digits 0 and 1, entries of up to 2 digits,
+// so that the state space is small. `step` is `Pump.step` itself.
+
+pub struct PumpModel {}
+
+fn keys(p: Pump, mut out: Vec<Key>) {
+    if p.entry.len() < 2u64 {
+        out.push(Key.Digit(0u8))
+        out.push(Key.Digit(1u8))
+    }
+    out.push(Key.ModeKey)
+    out.push(Key.Enter)
+    out.push(Key.Clear)
+}
+
+impl verify.Model<Pump, Key> for PumpModel {
+    fn init(_m: Self, mut out: Vec<Pump>) { out.push(Pump.initial()) }
+    fn actions(_m: Self, p: Pump, mut out: Vec<Key>) { keys(p, mut out) }
+    fn step(_m: Self, p: Pump, k: Key) -> Option<Pump> { .Some(p.step(k)) }
+    fn check(_m: Self, p: Pump, mut broken: Vec<verify.FailureId>) {
+        if !p.unit_matches_mode() { broken.push(verify.FailureId.invariant("unit", verify.FailureKind.Custom("unit does not match mode"))) }
+        if !p.idle_shows_stored() { broken.push(verify.FailureId.invariant("shown", verify.FailureKind.Custom("idle display is not the stored value"))) }
+    }
+}
+
+impl verify.Named<Key> for PumpModel {
+    fn action_name(_m: Self, k: Key) -> str { "$k" }
+}
+
+test "pump: every reachable state is safe" {
+    let _ = verify.spec<PumpModel, Pump, Key>(PumpModel {}).explore(.{ name: "pump" })
+}
+
+// ---- The real reducer against a spec written apart from it ----
+//
+// The spec keeps the mode, the entry and the stored values, and derives the
+// display from them, as the requirements state it. `conform` replays every
+// edge of its state space against the reducer and compares what it shows.
+
+pub struct PumpSpec {}
+
+fn shown_by(mode: Mode, entry: str, rate: u64, volume: u64) -> Pump {
+    let stored = match mode { .Rate => rate, .Volume => volume }
+    let shown = if entry == "" { "$stored" } else { entry.clone() }
+    Pump { mode, entry: entry.clone(), rate, volume, shown, unit: unit_of(mode) }
+}
+
+impl verify.Model<Pump, Key> for PumpSpec {
+    fn init(_m: Self, mut out: Vec<Pump>) { out.push(shown_by(.Rate, "", 0u64, 0u64)) }
+    fn actions(_m: Self, p: Pump, mut out: Vec<Key>) { keys(p, mut out) }
+    fn step(_m: Self, p: Pump, k: Key) -> Option<Pump> {
+        .Some(match k {
+            .Digit(d) => if p.entry.len() >= MAX_DIGITS { p.clone() }
+                else if p.entry == "0" { shown_by(p.mode, "$d", p.rate, p.volume) }
+                else { shown_by(p.mode, "${p.entry}$d", p.rate, p.volume) },
+            .ModeKey => shown_by(other(p.mode), p.entry.clone(), p.rate, p.volume),
+            .Enter => if p.entry == "" { p.clone() } else {
+                let v = std.num.parse_u64(p.entry) ?? 0u64
+                match p.mode { .Rate => shown_by(p.mode, "", v, p.volume), .Volume => shown_by(p.mode, "", p.rate, v) }
+            },
+            .Clear => shown_by(p.mode, "", p.rate, p.volume),
+        })
+    }
+}
+
+impl verify.Named<Key> for PumpSpec {
+    fn action_name(_m: Self, k: Key) -> str { "$k" }
+}
+
+pub struct PumpSut { p: Pump }
+
+impl verify.Sut<Pump, Key> for PumpSut {
+    fn reset(mut sut: Self) { sut.p = Pump.initial() }
+    fn observe(sut: Self) -> Pump { sut.p.clone() }
+    fn apply(mut sut: Self, k: Key) fails { verify.Refused } { sut.p = sut.p.step(k) }
+}
+
+test "pump: the reducer conforms to the spec" {
+    let sp = verify.spec<PumpSpec, Pump, Key>(PumpSpec {})
+    let space = sp.explore(.{ name: "pump spec" })
+    let sut = PumpSut { p: Pump.initial() }
+    sp.conform(space, mut sut, .{ name: "pump" })
+}

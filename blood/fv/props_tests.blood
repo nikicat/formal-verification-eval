@@ -1,0 +1,98 @@
+namespace fv
+
+// The properties of ../../pbt/properties.rs, with the same generators: a
+// plain one (uniform values) and an informed one (edge values, or small
+// values so that ranges touch). ../demo runs a copy of this file against the
+// planted bugs (`make blood-demo`). Blood loads only a package's own files,
+// not links or files of another package.
+
+// ---- isqrt ----
+
+fn isqrt_holds(n: u32) -> bool {
+    let r = isqrt(n).to_u64()
+    r * r <= n.to_u64() && (r + 1u64) * (r + 1u64) > n.to_u64()
+}
+
+/// 0, 1, `u32::MAX - 1` and `u32::MAX` half the time, else any `u32`.
+fn edge_or_any(mut t: std.Tape) -> u32 {
+    if t.bool() {
+        match t.pick(4u64) { 0u64 => 0u32, 1u64 => 1u32, 2u64 => 4294967294u32, _ => 4294967295u32 }
+    } else {
+        t.draw<u32>()
+    }
+}
+
+test "isqrt plain" (seed: u64, mut t: std.Tape) {
+    let n = t.draw<u32>()
+    t.show("n", n)
+    assert isqrt_holds(n)
+}
+
+test "isqrt informed" (seed: u64, mut t: std.Tape) {
+    let n = edge_or_any(mut t)
+    t.show("n", n)
+    assert isqrt_holds(n)
+}
+
+// ---- lower_bound ----
+
+fn lower_bound_holds(a: [u32], x: u32) -> bool {
+    let r = lower_bound(a, x)
+    let ok = r <= a.len()
+    for i in 0u64..a.len() { if (i < r) != (a[i] < x) { ok = false } }
+    ok
+}
+
+test "lower_bound plain" (seed: u64, mut t: std.Tape) {
+    let a = t.vec(19u64) { mut t => t.draw<u32>() }
+    std.slice.sort(mut a.view_of_mut())
+    let x = t.draw<u32>()
+    t.show("a", a.clone())
+    t.show("x", x)
+    assert lower_bound_holds(a.view_of(), x)
+}
+
+test "lower_bound informed" (seed: u64, mut t: std.Tape) {
+    let a = t.vec(7u64) { mut t => t.uint_span(0u64, 9u64).to_u32() }
+    std.slice.sort(mut a.view_of_mut())
+    let x = t.uint_span(0u64, 11u64).to_u32()
+    t.show("a", a.clone())
+    t.show("x", x)
+    assert lower_bound_holds(a.view_of(), x)
+}
+
+// ---- IntervalSet: canonical ranges, and `contains` agrees with a model ----
+
+fn interval_set_holds(ops: [(u32, u32)]) -> bool {
+    let s = IntervalSet.new()
+    let ok = true
+    for n in 0u64..ops.len() {
+        let (a, b) = ops[n]
+        s.insert_range(a, b)
+        if !canonical(s.ranges()) { ok = false }
+        // Probe every endpoint inserted so far, and its neighbours.
+        for m in 0u64..=n {
+            let (pa, pb) = ops[m]
+            for p in [pa, pb] {
+                for x in [std.num.max(p, 1u32) - 1u32, p, std.num.min(p, 4294967294u32) + 1u32] {
+                    let want = false
+                    for k in 0u64..=n { let (ka, kb) = ops[k]; if ka <= x && x < kb { want = true } }
+                    if s.contains(x) != want { ok = false }
+                }
+            }
+        }
+    }
+    ok
+}
+
+test "IntervalSet plain" (seed: u64, mut t: std.Tape) {
+    let ops = t.vec(9u64) { mut t => (t.draw<u32>(), t.draw<u32>()) }
+    t.show("ops", ops.clone())
+    assert interval_set_holds(ops.view_of())
+}
+
+test "IntervalSet informed" (seed: u64, mut t: std.Tape) {
+    let ops = t.vec(9u64) { mut t => (t.uint_span(0u64, 31u64).to_u32(), t.uint_span(0u64, 31u64).to_u32()) }
+    t.show("ops", ops.clone())
+    assert interval_set_holds(ops.view_of())
+}

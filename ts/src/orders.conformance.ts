@@ -13,7 +13,8 @@
  *   step that consumes it.
  * Each step must have the same outcome in both: the model waits on a lock
  * exactly when the statement blocks in Postgres (it has not returned after
- * `BLOCKED_MS`), and aborts exactly when Postgres raises a serialization
+ * `BLOCKED_MS`; where the model goes on, it must return within
+ * `SLOW_MS`), and aborts exactly when Postgres raises a serialization
  * failure or a deadlock. After every action the committed rows must match
  * the model's, and so must where each transaction is.
  *
@@ -36,6 +37,14 @@ import { reserve, schema, type Isolation, type Sql, type Style } from "./orders.
 const url = process.env.FV_PG ?? "postgres://postgres:fv@127.0.0.1:55432/postgres";
 /** A statement that has not returned after this long is taken to wait for a lock. */
 const BLOCKED_MS = 150;
+/**
+ * Where the model goes on, how long the statement may take. A statement
+ * with no lock to wait for can still be slower than `BLOCKED_MS`: on a CI
+ * runner, a `commit` was. One that does wait for a lock never returns,
+ * since the other transaction moves only when the walk says, or fails as
+ * a deadlock, which is compared below.
+ */
+const SLOW_MS = 10_000;
 
 type Txn = 0 | 1;
 const TXNS: Txn[] = [0, 1];
@@ -241,8 +250,8 @@ async function walkOnce(conns: Conns, isolation: Isolation, style: Style, modelU
           const after = m.snapshot().pc[t];
           if (!g.sent && g.asked) g.asked.send();
           if (!g.sent) fail(`T${t} has no statement to send in Postgres`);
-          const back = await returns(g, BLOCKED_MS);
           const waits = after === before; // the model only stays put to wait for a lock
+          const back = await returns(g, waits ? BLOCKED_MS : SLOW_MS);
           const aborted = after === "begin" && before !== "begin";
           if (waits) {
             if (back) {
