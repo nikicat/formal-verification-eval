@@ -62,6 +62,10 @@
 #   make report-page       the one-page summary of REPORT.md, in target/report-page/
 
 export PATH := $(HOME)/.elan/bin:$(PATH)
+# The checks below match a tool's output with `grep PATTERN >/dev/null`, not
+# `grep -q`: `-q` stops reading at the first match, and a tool that writes
+# after it gets a broken pipe. Verus then aborts ("Aborted (core dumped)",
+# exit 134); others die of SIGPIPE before cleaning up.
 LAKE := cd lean && lake
 
 .PHONY: flux flux-setup flux-demo flux-demo-check all test extract verify demo check-fresh demo-check verus verus-demo verus-demo-check ts-db ts-db-stop ts-db-check \
@@ -130,7 +134,7 @@ differential-demo: model
 # Comparing the ranges with the informed generator must find the planted
 # bug in every run.
 differential-demo-check: model
-	@$(DIFFERENTIAL_DEMO) | grep -q '^| IntervalSet vs model, ranges | informed | 20/20 |' && \
+	@$(DIFFERENTIAL_DEMO) | grep '^| IntervalSet vs model, ranges | informed | 20/20 |' >/dev/null && \
 	  echo "differential demo: the model finds the planted interval-set bug"
 
 check-fresh: extract
@@ -165,7 +169,7 @@ verus-demo-check:
 	  echo "verus demo: $$n errors (expected $(VERUS_DEMO_BUGS))"; test "$$n" -eq $(VERUS_DEMO_BUGS)
 	@n=$$($(VERUS) $(VERUS_FLAGS) verus/demo_spsc.rs 2>&1 | grep -c '^error\[E0382\]'); \
 	  echo "verus spsc demo: $$n errors (expected 1)"; test "$$n" -eq 1
-	@$(VERUS) $(VERUS_FLAGS) verus/demo_reservations.rs 2>&1 | grep -q '^verification results:: [0-9]* verified, 3 errors$$' && \
+	@$(VERUS) $(VERUS_FLAGS) verus/demo_reservations.rs 2>&1 | grep '^verification results:: [0-9]* verified, 3 errors$$' >/dev/null && \
 	  echo "verus reservations demo: one failed function per planted bug (3)"
 
 # loom builds with --cfg loom, in its own target directory so that it does
@@ -202,7 +206,7 @@ spsc-demo:
 
 loom-demo-check:
 	@n=0; for t in $(LOOM_PLANTED); do \
-	  ($(LOOM) -- --ignored --exact $$t 2>&1 | grep -q 'Causality violation') && n=$$((n + 1)); done; \
+	  ($(LOOM) -- --ignored --exact $$t 2>&1 | grep 'Causality violation' >/dev/null) && n=$$((n + 1)); done; \
 	  echo "loom: $$n planted bugs reported (expected 2)"; test "$$n" -eq 2
 
 # Flux, built from source: its dated releases are deleted after 30 days.
@@ -279,6 +283,7 @@ gobra-demo-check:
 	  t=$$(printf '%s\n' "$$out" | grep -c -P "^stdin.bpl.*$(GOBRA_TIMEOUT)"); \
 	  echo "gobra demo: $$n errors (expected $(GOBRA_DEMO_BUGS)), $$t timeout (expected 1)"; \
 	  test "$$n" -eq $(GOBRA_DEMO_BUGS) && test "$$t" -eq 1 && exit 0; \
+	  printf '%s\n' "$$out" | grep -E 'NewMontgomery|Boogie program verifier finished' | sed 's/^/  /'; \
 	done; exit 1
 
 # Goose and Perennial (perennial/). The first `lake build` builds Perennial
@@ -370,7 +375,7 @@ ts:
 	$(TS_NPX) tla src/intervalSet.tla.ts
 	$(TS_NPX) tla src/arith.tla.ts
 	@# Wrong isqrts, which the invariant must reject: a violation is the pass.
-	@($(TS_NPX) tla src/arith.wrong.tla.ts) 2>&1 | grep -q 'Invariant someWrongAccepted is violated'; s=$$?; \
+	@($(TS_NPX) tla src/arith.wrong.tla.ts) 2>&1 | grep 'Invariant someWrongAccepted is violated' >/dev/null; s=$$?; \
 	  rm -f ts/src/*_TTrace_*; test $$s -eq 0 || \
 	  { echo "tla-ts: the isqrt invariant accepts a wrong isqrt" >&2; exit 1; }; \
 	  echo "tla-ts: the isqrt invariant rejects every wrong isqrt"
@@ -414,7 +419,7 @@ ts-db-check:
 	cd ts && node src/orders.conformance.ts
 
 ts-demo-check:
-	@$(TS_NPX) tla demo/intervalSet.tla.ts 2>&1 | grep -q 'Invariant matchesBitmap is violated' && \
+	@$(TS_NPX) tla demo/intervalSet.tla.ts 2>&1 | grep 'Invariant matchesBitmap is violated' >/dev/null && \
 	  echo "ts demo: tla-ts reports the bug"; s=$$?; rm -f ts/demo/*_TTrace_*; test $$s -eq 0
 	@n=$$($(TS_LAKE) build Demo 2>&1 | grep -c '^error: demo/demoIntervalSet.proof.lean'); \
 	  echo "ts demo: $$n Lean errors (expected at least 1)"; test "$$n" -ge 1
@@ -425,7 +430,7 @@ ts-demo-check:
 	@cd ts && node demo/conformance.ts >/dev/null && \
 	  echo "ts demo: the conformance check catches a bug planted in only the code or only the model"
 	@for b in $(TS_RESERVATION_BUGS); do \
-	  ($(TS_NPX) tla demo/reservations.$$b.tla.ts) 2>&1 | grep -q 'Invariant conserved is violated' || \
+	  ($(TS_NPX) tla demo/reservations.$$b.tla.ts) 2>&1 | grep 'Invariant conserved is violated' >/dev/null || \
 	  { echo "ts demo: tla-ts misses $$b" >&2; rm -f ts/demo/*_TTrace_*; exit 1; }; done; \
 	  rm -f ts/demo/*_TTrace_*; echo "ts demo: tla-ts finds every reservation bug"
 	@# The declarations that fail, not the errors: a false goal fails as one
@@ -435,11 +440,11 @@ ts-demo-check:
 	  test "$$f" = "QinvCorrect barrettM_ensures isqrt "
 	@n=$$($(TS_DAFNY) demo/bst.ts 2>&1 | grep -c 'Error:'); \
 	  echo "ts demo: $$n Dafny errors in bst (expected 2)"; test "$$n" -eq 2
-	@($(TS_NPX) tla demo/arith.isqrt.tla.ts) 2>&1 | grep -q 'A loop never ends' && \
-	  ($(TS_NPX) tla demo/arith.montgomery.tla.ts) 2>&1 | grep -q 'Invariant correct is violated' && \
-	  ($(TS_NPX) tla demo/arith.barrett.tla.ts) 2>&1 | grep -q 'No error has been found' && \
-	  ($(TS_NPX) tla demo/bst.tla.ts) 2>&1 | grep -q 'Invariant matchesBitmap is violated' && \
-	  ($(TS_NPX) tla demo/pump.tla.ts) 2>&1 | grep -q 'Invariant unitMatchesMode is violated' && \
+	@($(TS_NPX) tla demo/arith.isqrt.tla.ts) 2>&1 | grep 'A loop never ends' >/dev/null && \
+	  ($(TS_NPX) tla demo/arith.montgomery.tla.ts) 2>&1 | grep 'Invariant correct is violated' >/dev/null && \
+	  ($(TS_NPX) tla demo/arith.barrett.tla.ts) 2>&1 | grep 'No error has been found' >/dev/null && \
+	  ($(TS_NPX) tla demo/bst.tla.ts) 2>&1 | grep 'Invariant matchesBitmap is violated' >/dev/null && \
+	  ($(TS_NPX) tla demo/pump.tla.ts) 2>&1 | grep 'Invariant unitMatchesMode is violated' >/dev/null && \
 	  echo "ts demo: tla-ts finds the hang, Montgomery's, the BST's and the pump's bugs, and misses Barrett's (outside 32-bit bounds)"; \
 	  s=$$?; rm -f ts/demo/*_TTrace_*; test $$s -eq 0
 	@cd ts && node demo/ports.pbt.ts >/dev/null && \
