@@ -386,6 +386,16 @@ planted bugs.
   proved times out on every try. The demo, whose three-step Montgomery
   must time out, gets one 60 s try, and `make gobra-demo-check` two
   attempts: a goal that should fail at once also, rarely, times out.
+- **Z3 crashes, too, and a crash looks like neither.** On GitHub's
+  runners the Z3 in the pinned Gobra image (amd64) segfaults on the demo's
+  Montgomery goal in about one run in eleven (3 of 33 measured, PR #29),
+  some 30 s in. Boogie reports the goal "inconclusive" after a broken pipe;
+  Gobra lists that as an internal error with no position, so
+  `make gobra-demo-check` saw the six bugs and no timeout and failed, on
+  both attempts once (PR #27). The arm64 build has not crashed here, but
+  the same symptom comes from Z3 being killed for memory. The wrapper now
+  reruns Boogie after a crash, up to 3 times, separately from the timeout
+  retries.
 - **One lemma was most of the tail.** `go/sorted`'s division lemma
   (`LemmaDiv`, `q·m ≤ n < q·m + m`) took 37 s, 63 s or under 1 s, by Z3
   seed, and over 15 minutes in one parallel run. Stated with the
