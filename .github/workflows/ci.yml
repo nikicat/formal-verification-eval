@@ -1,238 +1,36 @@
 name: CI
-
+# Throwaway: measure the Gobra demo's NewMontgomery flake. Not for merge.
 on:
-  push:
-    branches: [main]
   pull_request:
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  rust:
-    name: Rust tests
+  gobra-flake:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: cargo test --locked
-      - run: cargo test --locked
-        working-directory: demo
-      - run: cargo test --locked
-        working-directory: idioms
-      - run: cargo test --locked
-        working-directory: spsc
-      - name: The SPSC queue under every interleaving (loom)
-        run: make loom
-      - name: loom still reports both planted SPSC bugs
-        run: make loom-demo-check
-      - run: cargo test --locked
-        working-directory: reservations
-      - name: The reservation service under every interleaving of two handlers (loom)
-        run: make reservations-loom
-      - name: No verifier escape hatches in verified code
-        run: make check-trusted
-
-  # The same three functions and specs, verified with Verus (Z3) instead of
-  # Aeneas + Lean, on the shipped src/ itself, and verus/demo.rs with the
-  # original bugs.
-  verus:
-    name: Verus verification
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Download Verus
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Machine
         run: |
-          v=$(cat verus/verus-version)
-          gh release download "release/$v" -R verus-lang/verus -p "verus-$v-x86-linux.zip" -D ~/verus
-          unzip -q ~/verus/verus-*.zip -d ~/verus
-          # Verus runs rustc as a library: it needs the exact toolchain it was built with.
-          rustup toolchain install "$(jq -r '.verus.toolchain' ~/verus/verus-x86-linux/version.json | cut -d' ' -f1)" \
-            --profile minimal
-          echo "VERUS=$HOME/verus/verus-x86-linux/verus" >> "$GITHUB_ENV"
-      - name: Proofs
-        run: make verus
-      - name: Demo still finds the known bugs
-        run: make verus-demo-check
-
-  # Refinement types on the shipped src/lib.rs (flux/), and flux/demo, the
-  # same specs on the buggy code.
-  flux:
-    name: Flux refinement types
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # Built from source at the pinned commit: Flux deletes its dated
-      # releases after 30 days.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.local/share/flux
-          key: flux-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('flux/flux-version', 'scripts/flux-setup.sh') }}
-      - name: Build Flux (when not cached)
-        run: make flux-setup
-      - name: Proofs, and the transcriptions against the shipped code
-        run: make flux
-      - name: Demo still finds the known bugs
-        run: make flux-demo-check
-
-  # The same functions in Go (go/sorted), plus a mutex-shared sorted set
-  # and the Barrett and Montgomery reducers (go/arith),
-  # verified with Gobra; go/demo has the original bugs and a racy insert.
-  gobra:
-    name: Gobra verification (Go)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go/go.mod
-          cache-dependency-path: go/go.sum
-      - name: Go tests and proofs (pulls the Gobra image)
-        run: make gobra
-      - name: Demo still finds the known bugs
-        run: make gobra-demo-check
-
-  # go/sorted and go/intervalset again, translated by goose and proved with
-  # Perennial (Iris separation logic, in Lean 4): perennial/.
-  goose:
-    name: Goose and Perennial (Go)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go/go.mod
-          cache-dependency-path: go/go.sum
-      # Installs Lean, caches .lake, and runs `lake build`: Perennial itself
-      # (about 13 minutes when not cached), then the proofs.
-      - name: Proofs
-        uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
-        with:
-          lake-package-directory: perennial
-      - name: Generated Lean matches the Go code
+          grep -m1 'model name' /proc/cpuinfo; nproc; free -m | head -2
+          grep -o -w -E 'avx512f|avx2|bmi2' /proc/cpuinfo | sort | uniq -c
+      - name: Pull the image
         run: |
-          make goose-tools goose-gen
-          git status --porcelain perennial/FvEval
-          test -z "$(git status --porcelain perennial/FvEval)"
-      - name: No sorry, standard axioms only
-        run: make goose
-      - name: Demo still finds the known bugs
-        run: make goose-demo-check
-
-  verify:
-    name: Lean verification (Aeneas)
-    runs-on: ubuntu-latest
-    env:
-      CHARON: /home/runner/aeneas/charon
-      AENEAS: /home/runner/aeneas/aeneas
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      # Aeneas publishes nightly releases with prebuilt `aeneas`, `charon` and
-      # `charon-driver`, tagged `nightly-<date>-<short sha>`. Use the one built
-      # from the commit `lean/lake-manifest.json` pins for the Aeneas Lean
-      # library: the generated code and the library must come from one commit.
-      - name: Download Aeneas + Charon
-        env:
-          GH_TOKEN: ${{ github.token }}
+          docker pull -q $(make -s --eval 'pv: ; @echo $(GOBRA_IMAGE)' pv)
+      - name: Demo, three times
         run: |
-          rev=$(jq -r '.packages[] | select(.name=="aeneas") | .rev' lean/lake-manifest.json)
-          tag=$(gh release list -R AeneasVerif/aeneas --limit 200 --json tagName --jq \
-            "[.[].tagName | select(test(\"^nightly-\")) | select(\"$rev\" | startswith(split(\"-\") | last))][0] // empty")
-          if [ -z "$tag" ]; then
-            echo "::error::No Aeneas nightly release for the pinned commit $rev. Pin a commit that has one (see https://github.com/AeneasVerif/aeneas/releases)."
-            exit 1
-          fi
-          echo "Aeneas $rev: release $tag"
-          gh release download "$tag" -R AeneasVerif/aeneas -p aeneas-linux-x86_64.tar.gz -D ~/aeneas
-          tar xzf ~/aeneas/aeneas-linux-x86_64.tar.gz -C ~/aeneas aeneas charon charon-driver
-      - name: Install Charon's Rust toolchain
-        # charon-driver is a rustc driver: it loads this nightly's librustc_driver.
-        run: |
-          rustup toolchain install "$("$CHARON" toolchain-version)" --profile minimal \
-            --component rustc-dev,rust-src,llvm-tools
-
-      - name: Generated Lean matches the Rust code
-        run: make check-fresh
-
-      # Installs Lean, fetches Mathlib's build cache, caches .lake, and runs
-      # `lake build`: this is the step that checks the proofs.
-      - name: Proofs
-        uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
-        with:
-          lake-package-directory: lean
-      - name: No sorry, standard axioms only
-        run: make verify
-      - name: Demo still finds the known bugs
-        run: make demo-check
-      # The Cedar-style check: a proved Lean model of IntervalSet (core Lean
-      # only, same toolchain), and the Rust code tested against it.
-      - name: Proved model, and the Rust code tested against it
-        run: make differential differential-demo-check
-
-  # The interval set in TypeScript (ts/): proved with LemmaScript's Lean
-  # backend (Velvet 2 + Mathlib) and its Dafny backend, and model-checked
-  # with tla-ts.
-  typescript:
-    name: TypeScript (LemmaScript, tla-ts)
-    runs-on: ubuntu-latest
-    # For the cross-process races of ts/src/orders.ts: the image of
-    # `make ts-db`, pinned by digest.
-    services:
-      postgres:
-        image: docker.io/library/postgres@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
-        env:
-          POSTGRES_PASSWORD: fv
-        ports:
-          - 55432:5432
-        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 26
-          cache: npm
-          cache-dependency-path: ts/package-lock.json
-      - name: npm packages, LemmaScript and Velvet (pinned)
-        run: |
-          cd ts && npm ci --include=dev --no-fund --no-audit
-          scripts/vendor.sh
-      - name: Download Dafny
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          v=$(sed -n 's/^DAFNY_VERSION := //p' Makefile)
-          mkdir -p ~/.local/share/dafny/$v && cd ~/.local/share/dafny/$v
-          gh release download "v$v" -R dafny-lang/dafny -p "dafny-$v-x64-ubuntu-22.04.zip"
-          unzip -q dafny-*.zip
-      # Installs Lean, fetches Mathlib's build cache, caches .lake, and runs
-      # `lake build`: this is the step that checks the proofs.
-      - name: Proofs
-        uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
-        with:
-          lake-package-directory: ts
-      - name: Tests, generated Lean is fresh, no sorry, tla-ts model
-        run: make ts
-      - name: Demo still finds the planted bug
-        run: make ts-demo-check
-      - name: Races between transactions, per isolation level, on Postgres
-        run: make ts-db-check
-
-  # isqrt, lower_bound, the interval set and the pump in Blood (blood/fv),
-  # with run-time contracts, properties and pkg/verify models; blood/demo is
-  # the same with the planted bugs.
-  blood:
-    name: Blood (contracts, properties, pkg/verify)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Clang and lld, which Blood builds native code with
-        run: sudo apt-get install -y --no-install-recommends clang lld
-      - name: Blood (pinned release, checked against blood/blood.sha256)
-        run: make blood-setup
-      - name: Tests, properties, the pump in every reachable state
-        run: make blood
-      - name: Demo still finds the planted bugs
-        run: make blood-demo-check
+          img=$(make -s --eval 'pv: ; @echo $(GOBRA_IMAGE)' pv)
+          flags=$(make -s --eval 'pv: ; @echo $(GOBRA_FLAGS)' pv)
+          for i in 1 2 3; do
+            docker run -d --name g$i -v $PWD/go:/work -v $PWD/scripts/boogie-time-limit.sh:/boogie-time-limit.sh \
+              -e BOOGIE_TIME_LIMIT=60 -e BOOGIE_TRIES=1 $img $flags --boogieExe /boogie-time-limit.sh -p /work/demo >/dev/null
+            t0=$(date +%s); peak=0
+            while [ "$(docker inspect -f '{{.State.Running}}' g$i)" = true ]; do
+              z=$(docker top g$i -o rss,args 2>/dev/null | awk '/z3/ {s+=$1} END {print s+0}')
+              [ "$z" -gt "$peak" ] && peak=$z; sleep 2
+            done
+            docker logs g$i > out$i.log 2>&1; code=$(docker inspect -f '{{.State.ExitCode}} oom={{.State.OOMKilled}}' g$i); docker rm g$i >/dev/null
+            echo "== run $i: $(( $(date +%s) - t0 )) s, exit $code, z3 peak ${peak} KB"
+            grep -E 'NewMontgomery|verifier finished|prover|Prover|rror' out$i.log | cut -c1-300 | sort -u | head -40
+          done
