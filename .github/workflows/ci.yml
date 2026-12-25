@@ -23,8 +23,8 @@ jobs:
           img=$(make -s --eval 'pv: ; @echo $(GOBRA_IMAGE)' pv)
           flags=$(make -s --eval 'pv: ; @echo $(GOBRA_FLAGS)' pv)
           for i in 1 2 3; do
-            docker run -d --name g$i -v $PWD/go:/work -v $PWD/scripts/boogie-time-limit.sh:/boogie-time-limit.sh \
-              -e BOOGIE_TIME_LIMIT=60 -e BOOGIE_TRIES=1 $img $flags --boogieExe /boogie-time-limit.sh -p /work/demo >/dev/null
+            docker run -d --name g$i -v $PWD/go:/work -v $PWD/scripts/boogie-time-limit.sh:/boogie-time-limit.sh -v $PWD/debug/z3wrap.sh:/z3wrap.sh -v $PWD/debug/boogie-wrap.sh:/boogie-wrap.sh \
+              -e BOOGIE_TIME_LIMIT=60 -e BOOGIE_TRIES=1 $img $flags --boogieExe /boogie-wrap.sh -p /work/demo >/dev/null
             t0=$(date +%s); peak=0
             while [ "$(docker inspect -f '{{.State.Running}}' g$i)" = true ]; do
               z=$(docker top g$i -o rss,args 2>/dev/null | awk '/z3/ {s+=$1} END {print s+0}')
@@ -32,5 +32,6 @@ jobs:
             done
             docker logs g$i > out$i.log 2>&1; code=$(docker inspect -f '{{.State.ExitCode}} oom={{.State.OOMKilled}}' g$i); docker rm g$i >/dev/null
             echo "== run $i: $(( $(date +%s) - t0 )) s, exit $code, z3 peak ${peak} KB"
+            cat go/z3deaths.log 2>/dev/null; rm -f go/z3deaths.log; dmesg 2>/dev/null | tail -3
             grep -E 'NewMontgomery|verifier finished|prover|Prover|rror' out$i.log | cut -c1-300 | sort -u | head -40
           done
