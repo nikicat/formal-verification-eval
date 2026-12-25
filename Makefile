@@ -7,8 +7,8 @@
 #   make all      test + extract + verify
 #
 # Verus (see README, "Aeneas vs Verus"):
-#   make verus        verify src/lib.rs (IntervalSet, annotated in place) and
-#                     verus/lib.rs (an annotated copy of the other functions)
+#   make verus        verify src/, annotated in place: the three functions and their
+#                     spec checks, IntervalSet, Barrett, Montgomery, the BST
 #   make verus-demo   verus/demo.rs, the buggy code: expected to fail
 #
 # Flux, on flux/ (see README, "Flux: refinement types"):
@@ -149,7 +149,6 @@ VERUS_ERRORS := ^error: (possible arithmetic|invariant not satisfied|postconditi
 
 verus:
 	$(VERUS) $(VERUS_FLAGS) src/lib.rs
-	$(VERUS) $(VERUS_FLAGS) verus/lib.rs
 	$(VERUS) $(VERUS_FLAGS) idioms/src/lib.rs
 	$(VERUS) $(VERUS_FLAGS) verus/spsc.rs
 	$(VERUS) $(VERUS_FLAGS) verus/bst_loop.rs

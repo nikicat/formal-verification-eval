@@ -1,5 +1,5 @@
 //! The pre-verification code of `demo/src/lib.rs`, under the same specs as
-//! `verus/lib.rs`. EXPECTED TO FAIL: `make verus-demo` shows one error per
+//! `src/lib.rs`. EXPECTED TO FAIL: `make verus-demo` shows one error per
 //! bug: the same four that `lean/PlaygroundBuggy/Spec.lean` finds, a race in
 //! `insert_shared_racy`, which has no Aeneas counterpart, and the
 //! `IntervalSet` bug in `demo_interval_set.rs`, the Barrett and
@@ -76,7 +76,7 @@ pub fn lower_bound(a: &[u32], x: u32) -> (r: usize)
     lo
 }
 
-/// The shared vector of `verus/concurrent.rs`, with the same lock invariant.
+/// The shared vector of `src/concurrent.rs`, with the same lock invariant.
 pub struct SortedVec;
 
 impl RwLockPredicate<Vec<u32>> for SortedVec {
@@ -85,7 +85,7 @@ impl RwLockPredicate<Vec<u32>> for SortedVec {
     }
 }
 
-/// An "optimization" of `insert_shared` in `verus/concurrent.rs`: do the
+/// An "optimization" of `insert_shared` in `src/concurrent.rs`: do the
 /// binary search under a read lock so concurrent readers are not blocked,
 /// and take the write lock only for the insert.
 pub fn insert_shared_racy(lock: &RwLock<Vec<u32>, SortedVec>, x: u32) {

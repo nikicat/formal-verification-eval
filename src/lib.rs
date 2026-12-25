@@ -4,11 +4,38 @@
 //! `lean/Playground/Spec.lean` proves the functions correct for every
 //! input. The pre-proof versions, with the bugs the proofs found, are in
 //! `demo/src/lib.rs`.
+//!
+//! Verus proves the same specs on this file, as on `interval_set.rs`: the
+//! contracts, loop invariants and proof hints inside `verus! { ... }` are
+//! erased in a normal build, so `cargo` and Aeneas see plain Rust. The
+//! spec checks and the threaded sample are Verus only.
+
+use vstd::prelude::*;
 
 pub mod barrett;
 pub mod bst;
 pub mod interval_set;
 pub mod montgomery;
+
+// Verus only: compiled by Verus, not by cargo or Aeneas.
+#[cfg(verus_keep_ghost)]
+pub mod concurrent;
+#[cfg(verus_keep_ghost)]
+pub mod spec_checks;
+
+verus! {
+
+/// `s` is sorted in non-decreasing order.
+pub open spec fn sorted(s: Seq<u32>) -> bool {
+    forall|i: int, j: int| 0 <= i <= j < s.len() ==> s[i] <= s[j]
+}
+
+/// `r` splits `s` into elements `< x`, then elements `>= x`.
+pub open spec fn is_lower_bound(s: Seq<u32>, x: u32, r: int) -> bool {
+    &&& 0 <= r <= s.len()
+    &&& forall|i: int| 0 <= i < r ==> s[i] < x
+    &&& forall|i: int| r <= i < s.len() ==> x <= s[i]
+}
 
 /// Integer square root: the largest `r` with `r * r <= n`.
 ///
@@ -16,14 +43,27 @@ pub mod montgomery;
 /// rather than `lo + (hi - lo + 1) / 2` (whose `+ 1` overflows when
 /// `n == u32::MAX`), and `mid <= n / mid` replaces `mid * mid <= n` (which
 /// overflows once `mid > 65535`). `mid > lo >= 0`, so the division is safe.
-pub fn isqrt(n: u32) -> u32 {
+pub fn isqrt(n: u32) -> (r: u32)
+    ensures
+        r * r <= n,
+        n < (r + 1) * (r + 1),
+{
     let mut lo: u32 = 0;
     let mut hi: u32 = n;
-    while lo < hi {
+    proof { assert(n < (n + 1) * (n + 1)) by (nonlinear_arith); }
+    while lo < hi
+        invariant
+            lo <= hi <= n,
+            lo * lo <= n,
+            n < (hi + 1) * (hi + 1),
+        decreases hi - lo,
+    {
         let mid = hi - (hi - lo) / 2;
         if mid <= n / mid {
+            proof { assert(mid * mid <= n) by (nonlinear_arith) requires mid <= n / mid, mid > 0; }
             lo = mid;
         } else {
+            proof { assert(n < mid * mid) by (nonlinear_arith) requires mid > n / mid, mid > 0; }
             hi = mid - 1;
         }
     }
@@ -34,10 +74,22 @@ pub fn isqrt(n: u32) -> u32 {
 /// every element is `< x`.
 /// The search range is the half-open `[lo, hi)`, so `hi` starts at `a.len()`:
 /// `len` itself is a possible answer.
-pub fn lower_bound(a: &[u32], x: u32) -> usize {
+pub fn lower_bound(a: &[u32], x: u32) -> (r: usize)
+    requires
+        sorted(a@),
+    ensures
+        is_lower_bound(a@, x, r as int),
+{
     let mut lo: usize = 0;
     let mut hi: usize = a.len();
-    while lo < hi {
+    while lo < hi
+        invariant
+            lo <= hi <= a.len(),
+            sorted(a@),
+            forall|i: int| 0 <= i < lo ==> a@[i] < x,
+            forall|i: int| hi <= i < a.len() ==> x <= a@[i],
+        decreases hi - lo,
+    {
         let mid = lo + (hi - lo) / 2;
         let v = a[mid];
         // Exact hit, and the first one: everything before `mid` is `< x`.
@@ -60,16 +112,33 @@ pub fn lower_bound(a: &[u32], x: u32) -> usize {
 /// Shifts the tail right by hand instead of calling `Vec::insert`: Aeneas's
 /// model of `Vec::insert` rejects `index == len`, which Rust allows, so a
 /// call that inserts at the end could not be proved panic-free.
-pub fn insert_sorted(v: &mut Vec<u32>, x: u32) {
+pub fn insert_sorted(v: &mut Vec<u32>, x: u32)
+    requires
+        sorted(old(v)@),
+        old(v).len() < usize::MAX,
+    ensures
+        exists|k: int| is_lower_bound(old(v)@, x, k) && final(v)@ == old(v)@.insert(k, x),
+        sorted(final(v)@),
+{
     let pos = lower_bound(v, x);
     v.push(x);
     let mut i = v.len() - 1;
-    while i > pos {
+    while i > pos
+        invariant
+            pos <= i < v.len(),
+            v.len() == old(v).len() + 1,
+            forall|j: int| 0 <= j < i ==> v@[j] == old(v)@[j],
+            forall|j: int| i < j < v.len() ==> v@[j] == old(v)@[j - 1],
+        decreases i,
+    {
         v[i] = v[i - 1];
         i -= 1;
     }
     v[pos] = x;
+    proof { assert(v@ =~= old(v)@.insert(pos as int, x)); }
 }
+
+} // verus!
 
 #[cfg(test)]
 mod tests {
