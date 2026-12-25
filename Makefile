@@ -67,7 +67,7 @@ LAKE := cd lean && lake
 .PHONY: flux flux-setup flux-demo flux-demo-check all test extract verify demo check-fresh demo-check verus verus-demo verus-demo-check ts-db ts-db-stop ts-db-check \
   gobra gobra-demo gobra-demo-check goose-tools goose-gen goose goose-demo goose-demo-check model differential differential-demo differential-demo-check check-trusted spec-mutations report-page pbt-demo plausible-demo go-pbt-demo \
   loom loom-demo-check spsc-demo reservations-loom reservations-stress ts-setup ts ts-demo ts-demo-check \
-  blood-setup blood blood-demo blood-demo-check
+  blood-setup blood-fetch blood blood-demo blood-demo-check
 
 all: test extract verify
 
@@ -455,12 +455,19 @@ BLOOD_ENV := PATH=$(BLOOD_HOME):$$PATH BLOOD_NO_VERDICT_CACHE=1
 blood-setup:
 	BLOOD_HOME=$(BLOOD_HOME) scripts/blood-setup.sh
 
-blood:
+# pkg/verify, at the commit and hash package.lock pins: the lock files
+# must not change (`--frozen` refuses a first fetch).
+blood-fetch:
+	cd blood/fv && $(BLOOD_ENV) blood pkg fetch
+	cd blood/demo && $(BLOOD_ENV) blood pkg fetch
+	git diff --exit-code -- blood/fv/package.lock blood/demo/package.lock
+
+blood: blood-fetch
 	cd blood/fv && $(BLOOD_ENV) blood test
 	cd blood/fv && $(BLOOD_ENV) blood test --seeds 0:2000
 
-blood-demo:
+blood-demo: blood-fetch
 	$(BLOOD_ENV) scripts/blood-pbt.py
 
-blood-demo-check:
+blood-demo-check: blood-fetch
 	$(BLOOD_ENV) scripts/blood-demo-check.sh
