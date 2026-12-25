@@ -41,6 +41,7 @@ measurements, as of December 2026; the verdict across languages is in
 | [LemmaScript](https://github.com/midspiral/LemmaScript) | TypeScript | Specs are `//@` comments; `lsc` translates the file into Lean (Velvet 2) or Dafny; you prove the obligations. | 0.6.23, Lean v4.35.0 |
 | [pdd-kit](https://github.com/githubnext/pdd-kit) | Rust, TypeScript, C, C#, Lean | An agent workflow around Verus, LemmaScript, Pulse and TLA+, plus checks of what each one trusts. | `6f0c5da` (source), tools only: its report and trust gate, with its pinned tools |
 | [tla-ts](https://github.com/aidenybai/tla-ts) | TypeScript | Translates the code into TLA+ and model-checks it, within bounds. | 0.0.22 |
+| [Blood](https://blood-lang.org) | Blood | A new systems language: `requires`/`ensures` checked at run time, integer overflow traps, property tests with shrinking, and `pkg/verify`, an explicit-state model checker over models written in Blood. No prover. | 0.0.23 (December 25, 2026), Clang 19 |
 | [fast-check](https://fast-check.dev) | TypeScript | Property-based testing; its scheduler controls the order in which promises resolve. | 4.11.0 |
 | [PostgreSQL](https://www.postgresql.org) | SQL | The database the transactional version runs against, per isolation level. | 18.7, image pinned by digest |
 
@@ -1534,6 +1535,97 @@ Flux commit got different builds of it.
 **Not tried: its Lean mode**, which exports a function's obligations as
 Lean theorems and accepts unbounded quantifiers. It would be the way to
 `insert_sorted` and `IntervalSet`.
+
+## Blood: contracts, properties and a model checker
+
+[Blood](https://blood-lang.org) (Anomaly, MIT) is a systems language whose
+first public release, 0.0.19, came out on 22 December 2026; 0.0.23 is used
+here (task Tawe30). It has no prover. It is here because it builds into the
+language what the other examples add as tools: contracts, trapping
+arithmetic, property tests and a bounded model checker. `blood/fv` ports
+`isqrt`, `lower_bound`, the interval set (on `u32`) and the pump's keypad;
+`blood/demo` has the same planted bugs and runs copies of the same tests.
+
+| Check | What it is | What it finds in `blood/demo` |
+|---|---|---|
+| Integer overflow | traps by default (`@overflow(wrap)` opts out) | both `isqrt` overflows, the unplanted one included (`isqrt(u32::MAX)` traps at `hi - lo + 1`), and `lower_bound`'s `len - 1` on an empty slice, as soon as a test reaches them |
+| `requires` / `ensures` | checked on every call, at run time | `lower_bound`'s wrong index; the interval set's merge, **in the hand-written test**, which passes in Rust |
+| Property tests | `test "…" (seed: u64, mut t: std.Tape)`, shrinking | as proptest: below |
+| `pkg/verify` `explore` | every reachable state of a model, breadth-first, within a bound | the pump's mode confusion, "after 2 steps", 160 states |
+| `pkg/verify` `conform` | replays every edge of a model's state space against the real code | the same bug, as a drift on `ModeKey` |
+
+**The hand-written tests, with contracts.** `unit_tests.blood` is the
+hand-written tests of `demo/src`. In Rust they pass on every planted bug.
+In Blood, `insert and contains` fails: its fifth insertion leaves `[5, 10)`
+and `[10, 45)` side by side, `contains` still answers right, and
+`insert_range`'s `ensures canonical(…)` traps (`ensures_violation`). The
+`isqrt` and `lower_bound` tests pass, as in Rust: they never reach the
+inputs that fail.
+
+**The properties**, with proptest's generators, 20 runs of up to 10 000
+cases each (`make blood-demo`; run *r* draws seeds 10 000·*r* onwards):
+
+| Function | Generator | Runs that fail | Median cases to failure | Failure | proptest (same generators) |
+|---|---|---|---|---|---|
+| `isqrt` | plain | 20/20 | 1 | `integer_overflow`; shrunk to `n = 131071`, the smallest that fails | 20/20 (1) |
+| `isqrt` | informed | 20/20 | 1 | the same | 20/20 (1) |
+| `lower_bound` | plain | 20/20 | 4 | `ensures_violation`, `integer_overflow`; shrunk to `[0]`, `x = 1` (proptest's: `[]`, the underflow) | 20/20 (6) |
+| `lower_bound` | informed | 20/20 | 1 | the same | 20/20 (2) |
+| `IntervalSet` | plain | 0/20 | – | – | 0/20 |
+| `IntervalSet` | informed | 20/20 | 24 | `ensures_violation`; shrunk to `[11, 12)`, then `[0, 11)` | 20/20 (22) |
+
+Each run takes 3–16 s, ~4 s of it compiling: the 120 runs took 12 min.
+A shrunk case is reported as its draws (`2 11 12 0 11`: two ranges, then
+their ends); the values above are decoded from them.
+
+- **Contracts make every test a spec check.** A contract is checked
+  wherever the code runs, so the interval set's invariant fails in a test
+  written for something else. It finds nothing a test does not reach:
+  the uniform generator still misses the touching ranges, in 0 of 20 runs.
+- **Trapping arithmetic is Rust's debug build, always on.** The unplanted
+  `isqrt` overflow, which in Go makes `Isqrt` loop forever, is a trap at
+  its line.
+- **The pump: the same result as tla-ts, and the same method.** As
+  `pump.tla.ts` does, `PumpModel`'s `step` is the real reducer, with
+  digits 0 and 1 and entries of up to 2 digits: 160 states, 672 edges,
+  ~3 s with compilation, the bug found after two steps. `conform` adds what
+  tla-ts does not have: `PumpSpec`, written apart from the reducer, derives
+  the display from the mode, the entry and the stored values, and `conform`
+  replays all its edges against the reducer. For the reservation model,
+  `ts/src/reservations.conformance.ts` does this by hand, on random walks;
+  here it is built in, and exhaustive within the bound.
+- **Nothing is proved.** A passing `blood test` says what passing tests
+  say. Blood's compiler proves two things: that a contract's predicates
+  terminate and have no effects (`totality_violation`), and, for refined
+  scalars (`type Small = u32 where self < 10`), simple ranges: it accepts
+  `if x < 10 { x }`, `x % 10` and `x / 500000000`, and refuses a bound that
+  needs a sum. A refinement on a `Vec` is refused: "an aggregate base cannot
+  carry a law yet". So the interval set's invariant is an `ensures`, not a
+  type.
+
+**What took time** (the port and its checks took about an hour, most of it
+learning the language from `blood guide`):
+- Contract predicates may use only `for` loops over ranges and
+  collections; a `loop` with `break`, or a closure, is a
+  `totality_violation`. `sorted` and `canonical` are written as a `for`
+  loop with a flag.
+- A trap ends the test process, so `verify.check`, which returns a
+  verdict, cannot count failures that trap. The measurement runs the test
+  runner once per run, with `--seeds`, and reads its report.
+- Property tests run only in Blood's VM, and their failure report gives
+  the shrunk draws, not the values: `t.show` printed nothing.
+- `blood test` replays stored failures before new cases, and skips tests
+  whose result it thinks cannot have changed. The Makefile turns the
+  second off (`BLOOD_NO_VERDICT_CACHE=1`); `scripts/blood-pbt.py` checks
+  that every failure it counts lies in its own sweep.
+- Blood loads only a package's own regular files, not a link, so
+  `blood/demo` runs copies of `blood/fv`'s tests, made by the Makefile.
+
+**Caveats.** Blood is days old and changes daily (five releases in four
+days), with no compatibility before 1.0. Its security policy says the
+ownership checker "still accepts some unsafe programs". Not tried:
+ownership-heavy code (the BST), the arithmetic reducers, concurrency
+(`pkg/verify` also checks linearizability) and the reservation service.
 
 ## Gobra v26.09: the problems met
 

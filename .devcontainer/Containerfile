@@ -28,10 +28,10 @@ RUN set -e; arch=$(dpkg --print-architecture); \
 FROM docker.io/library/debian:trixie-20261218-slim
 
 ARG DEBIAN_FRONTEND=noninteractive
-# libicu76 for .NET (Dafny); unzip and jq for the releases below
+# libicu76 for .NET (Dafny); unzip and jq for the releases below; clang and lld for Blood
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl git make gcc g++ libc6-dev pkg-config \
-      unzip xz-utils jq libicu76 \
+      unzip xz-utils jq libicu76 clang lld \
  && rm -rf /var/lib/apt/lists/*
 
 # the user VS Code connects as (devcontainer.json's remoteUser)
@@ -131,16 +131,28 @@ RUN set -e; arch=$(dpkg --print-architecture); \
     rm -r /tmp/dotnet.tgz /tmp/dafny.nupkg /tmp/dafny
 COPY --from=z3 /tmp/z3 /usr/local/bin/z3
 
+# Blood, the release blood/blood-version names
+ARG BLOOD=0.0.23
+ARG BLOOD_SHA256_amd64=22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a
+ARG BLOOD_SHA256_arm64=d91624e00ac7560d213b17b6e0e44bd147710971a15a4fbd6985bf6efb506d7e
+ENV BLOOD_HOME=/usr/local/lib/blood
+RUN set -e; arch=$(dpkg --print-architecture); \
+    case $arch in amd64) barch=x86_64 ;; arm64) barch=arm64 ;; esac; \
+    curl -fsSLo /tmp/blood.tgz "https://github.com/anomalyco/blood/releases/download/v$BLOOD/blood-$BLOOD-linux-$barch.tar.gz"; \
+    eval echo \"\$BLOOD_SHA256_$arch  /tmp/blood.tgz\" | sha256sum -c -; \
+    mkdir "$BLOOD_HOME"; tar -C "$BLOOD_HOME" -xzf /tmp/blood.tgz; rm /tmp/blood.tgz
+
 # The Makefile runs Gobra in a container: here, the image gobra/Containerfile builds, with the podman
 # that the dev environment provides
 ENV CONTAINER=podman GOBRA_IMAGE=localhost/gobra
 
 # The pins above must name what the repo pins, or the image would check the proofs with other tools.
 # Last, so that a change to these files rebuilds only this layer.
-COPY verus/verus-version lean/lake-manifest.json Makefile /tmp/pins/
+COPY verus/verus-version lean/lake-manifest.json Makefile blood/blood-version /tmp/pins/
 RUN set -e; cd /tmp/pins; \
     test "$(cat verus-version)" = "$VERUS_RELEASE" || { echo "verus/verus-version is not VERUS_RELEASE=$VERUS_RELEASE" >&2; exit 1; }; \
     rev=$(jq -r '.packages[] | select(.name == "aeneas") | .rev' lake-manifest.json); \
     case $rev in "${AENEAS_RELEASE##*-}"*) ;; *) echo "lean/lake-manifest.json pins Aeneas $rev, not AENEAS_RELEASE=$AENEAS_RELEASE" >&2; exit 1 ;; esac; \
     test "$(sed -n 's/^DAFNY_VERSION := //p' Makefile)" = "$DAFNY" || { echo "the Makefile's DAFNY_VERSION is not DAFNY=$DAFNY" >&2; exit 1; }; \
+    test "$(cat blood-version)" = "$BLOOD" || { echo "blood/blood-version is not BLOOD=$BLOOD" >&2; exit 1; }; \
     rm -r /tmp/pins

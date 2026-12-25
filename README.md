@@ -24,7 +24,10 @@ types can say, with [Flux](https://github.com/flux-rs/flux) (see
 and with goose and [Perennial](https://github.com/mit-pdos/perennial) (see
 [Go: Goose and Perennial](#go-goose-and-perennial)).
 The interval set is also checked in TypeScript, with LemmaScript and
-tla-ts: see [TypeScript](#typescript). [REPORT.md](REPORT.md) is the
+tla-ts: see [TypeScript](#typescript). And the functions, the interval set
+and a pump's keypad are ported to [Blood](https://blood-lang.org), a new
+language with run-time contracts, property tests and a model checker of
+its own: see [Blood](#blood). [REPORT.md](REPORT.md) is the
 verdict: the approaches compared across languages, with property-based
 testing as the baseline. [EVALUATION.md](EVALUATION.md) has the
 measurements behind it, tool by tool and example by example.
@@ -218,6 +221,26 @@ both `lower_bound` bugs, PR #1's, and Barrett's rounded-up `m`
 *accepts*: a function that never returns, and the buggy `isqrt` with
 overflow checking off, which is the default. See
 [EVALUATION.md](EVALUATION.md#flux-refinement-types).
+
+## Blood
+
+`blood/fv` ports `isqrt`, `lower_bound`, the interval set and the pump's
+keypad (`ts/src/pump.ts`) to [Blood](https://blood-lang.org) 0.0.23, a
+systems language first released on 22 December 2026. Blood has no prover:
+its `requires` and `ensures` are checked while the program runs, integer
+overflow traps, and its `pkg/verify` explores every state of a model you
+write, within a bound. Here:
+
+- the functions carry their specs as `requires`/`ensures`;
+- `props_tests.blood` has the proptest properties of `pbt/properties.rs`,
+  with the same plain and informed generators, as Blood property tests;
+- `pump_tests.blood` checks the pump in every reachable state, with the
+  real reducer as the model's step, as `ts/src/pump.tla.ts` does, and
+  replays a spec written apart from the reducer against it (`conform`).
+
+`blood/demo` has the same bugs as `demo/` and `ts/demo/pump.ts`, and runs
+copies of the same tests (`make blood-demo`, `make blood-demo-check`). See
+[EVALUATION.md](EVALUATION.md#blood-contracts-properties-and-a-model-checker).
 
 ## Go: Gobra
 
@@ -607,6 +630,13 @@ flux/src/{lower_bound,barrett}.rs  transcriptions with full specs, and Barrett's
 flux/src/trusted.rs              everything these proofs assume
 flux/src/contract.rs             contract tests; tests.rs compares the transcriptions with src/
 flux/demo/                       the planted bugs under the same specs, and wrong code Flux accepts (gaps.rs)
+blood/fv/                        Blood: isqrt, lower_bound, the interval set and the pump, with contracts…
+blood/fv/*_tests.blood           …unit tests, properties, and pkg/verify models of the pump
+blood/demo/                      the planted bugs; it runs copies of fv's tests
+blood/blood-version, blood.sha256  the Blood release used locally and in CI, and its checksums
+scripts/blood-setup.sh           installs it (make blood-setup)
+scripts/blood-pbt.py             the properties on the planted bugs, 20 runs each (make blood-demo)
+scripts/blood-demo-check.sh      checks that the demo fails exactly where expected
 flux/flux-version                the Flux commit used locally and in CI
 scripts/flux-setup.sh            builds it (make flux-setup)
 scripts/flux-demo-check.sh       checks that the demo fails in exactly the expected functions
@@ -779,6 +809,11 @@ the nightly Rust it needs, into `~/.local/share/flux` (about 4 minutes);
 then `make flux`. It is built from source because Flux deletes its dated
 releases after 30 days.
 
+`make blood-setup` installs the Blood release in `blood/blood-version`,
+checked against `blood/blood.sha256`, into `~/.local/share/blood`; then
+`make blood`. Blood needs Clang 16+ and lld on `PATH` (Debian:
+`apt install clang lld`); the dev container has all three.
+
 Gobra needs only Docker (or `make gobra CONTAINER=podman`): the Makefile
 runs its container image, pinned by digest, and Go for the tests.
 
@@ -796,14 +831,15 @@ release build into `~/.local/share/dafny/` (needs `gh`); then `make ts`.
 
 ## CI
 
-`.github/workflows/ci.yml` runs seven jobs:
+`.github/workflows/ci.yml` runs eight jobs:
 
 - **Rust tests**: `cargo test` for both crates, and `make check-trusted`:
   the verified code may not use any of the verifiers' escape hatches
   (`trusted`/`assume`/`inhale` in Gobra, `external_body`/`assume`/`admit`
   in Verus, `sorry`/`axiom`/`native_decide` in Lean). Each of these makes a
   proof pass without checking it. Flux's three documented assumptions are
-  allowed, in `flux/src/trusted.rs` only.
+  allowed, in `flux/src/trusted.rs` only. In `blood/fv`, nothing may switch
+  a check off (`@overflow(wrap)`, `std.Unsafe`, `@skip`).
 - **Verus verification**: downloads the Verus release in
   `verus/verus-version` and its Rust toolchain, then `make verus` and
   `make verus-demo-check`.
@@ -836,6 +872,9 @@ release build into `~/.local/share/dafny/` (needs `gh`); then `make ts`.
   `make ts-demo-check` (every planted bug is still found, by each tool
   that should find it), and `make ts-db-check` against a Postgres service
   container (each isolation level allows exactly the anomalies it should).
+- **Blood**: Clang and lld, the pinned release (`make blood-setup`), then
+  `make blood` (unit tests, the properties at 2 000 cases each, the pump's
+  models) and `make blood-demo-check`.
 
 To bump Aeneas, pick a commit that has a
 [nightly release](https://github.com/AeneasVerif/aeneas/releases), set it in

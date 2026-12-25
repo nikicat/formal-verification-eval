@@ -2,7 +2,7 @@
 # Fails if the verified code uses an escape hatch: something that tells the
 # verifier to accept a fact or a function without checking it. Every tool
 # has some, and each one is a place where a proof can be "green" without
-# proving anything. The demo code (demo/, verus/demo.rs, flux/demo/, go/demo/,
+# proving anything. The demo code (demo/, verus/demo.rs, flux/demo/, go/demo/, blood/demo/,
 # lean/PlaygroundBuggy/, ts/demo/, perennial/FvEval/Demo/) is not checked: it is expected to fail anyway.
 #
 # Lean is also checked semantically by `make verify` (#print axioms); this
@@ -89,6 +89,14 @@ for f in ts/src/*.contract.dfy; do
 		fi
 	done || status=1
 done
+
+# Blood proves nothing, but its checks can be switched off: `@overflow(wrap)`
+# stops overflow traps, `std.Unsafe` skips the ownership checks, `@skip`
+# and `@target` leave a test out, and a test may not `provide` its own
+# `Asserts` layer, which could make `assert` pass. In blood/fv, tests
+# included.
+check Blood '@overflow\b|\bstd\.Unsafe\b|@skip\b|@target\b|\bstd\.test\.Asserts\b|\bffi\b|allow_ffi|allow_callbacks' \
+	blood/fv/*.blood blood/fv/package.blood
 
 [ $status -eq 0 ] && echo "check-trusted: no escape hatches in the verified code"
 exit $status

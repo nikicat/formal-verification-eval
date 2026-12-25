@@ -1,0 +1,56 @@
+namespace fv
+
+/// The half-open range `[lo, hi)`.
+@derive(Copy, Eq, Show)
+pub struct Range { lo: u32, hi: u32 }
+
+/// Every range is non-empty, and each ends before the next starts, with a
+/// gap: sorted, neither overlapping nor touching.
+pub fn canonical(rs: [Range]) -> bool {
+    let ok = true
+    for i in 0u64..rs.len() {
+        if rs[i].lo >= rs[i].hi { ok = false }
+        if i > 0u64 && rs[i - 1u64].hi >= rs[i].lo { ok = false }
+    }
+    ok
+}
+
+/// A set of `u32`s, stored as canonical ranges.
+pub struct IntervalSet { priv ranges: Vec<Range> }
+
+pub fn IntervalSet.new() -> IntervalSet { IntervalSet { ranges: Vec.new() } }
+
+pub fn IntervalSet.ranges(s: IntervalSet) -> [Range] { s.ranges.view_of() }
+
+/// The index of the first range with `hi >= x`, or the number of ranges.
+fn IntervalSet.first_ending_at_or_after(s: IntervalSet, x: u32) -> u64 {
+    loop (lo: u64 = 0u64, hi: u64 = s.ranges.len()) {
+        if lo >= hi { break lo }
+        let mid = lo + (hi - lo) / 2u64
+        if s.ranges[mid].hi < x { continue(mid + 1u64, hi) } else { continue(lo, mid) }
+    }
+}
+
+/// Whether `x` is in the set.
+pub fn IntervalSet.contains(s: IntervalSet, x: u32) -> bool {
+    let i = s.first_ending_at_or_after(x)
+    i < s.ranges.len() && s.ranges[i].lo <= x && x < s.ranges[i].hi
+}
+
+/// Adds every value of `[a, b)` to the set.
+pub fn IntervalSet.insert_range(mut s: IntervalSet, a: u32, b: u32)
+    requires canonical(s.ranges.view_of())
+    ensures { _ => canonical(s.ranges.view_of()) }
+{
+    if a >= b { return }
+    let i = s.first_ending_at_or_after(a)
+    let (lo, hi, j) = loop (lo: u32 = a, hi: u32 = b, j: u64 = i) {
+        if j >= s.ranges.len() || s.ranges[j].lo > b { break (lo, hi, j) }
+        continue(std.num.min(lo, s.ranges[j].lo), std.num.max(hi, s.ranges[j].hi), j + 1u64)
+    }
+    let out: Vec<Range> = Vec.new()
+    for k in 0u64..i { out.push(s.ranges[k]) }
+    out.push(Range { lo, hi })
+    for k in j..s.ranges.len() { out.push(s.ranges[k]) }
+    s.ranges = out
+}

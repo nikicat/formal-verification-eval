@@ -1,0 +1,31 @@
+namespace fv
+
+// The hand-written tests of ../../demo/src. ../demo runs them against the
+// planted bugs, where only "insert and contains" fails.
+
+test "isqrt small" {
+    for n in 0u32..10000u32 {
+        let r = isqrt(n)
+        assert r * r <= n && (r + 1u32) * (r + 1u32) > n
+    }
+}
+
+test "lower_bound typical" {
+    let a: [u32; 6] = [1u32, 3u32, 3u32, 5u32, 8u32, 13u32]
+    assert lower_bound(a, 0u32) == 0u64
+    assert lower_bound(a, 3u32) == 1u64
+    assert lower_bound(a, 4u32) == 3u64
+    assert lower_bound(a, 13u32) == 5u64
+}
+
+test "insert and contains" {
+    let s = IntervalSet.new()
+    s.insert_range(10u32, 20u32)
+    s.insert_range(30u32, 40u32)
+    assert s.contains(10u32) && s.contains(19u32) && !s.contains(20u32) && !s.contains(9u32)
+    assert !s.contains(25u32) && s.contains(30u32)
+    s.insert_range(15u32, 35u32)
+    s.insert_range(40u32, 45u32)
+    s.insert_range(5u32, 10u32)
+    assert s.contains(5u32) && s.contains(44u32) && !s.contains(45u32) && !s.contains(4u32)
+}
