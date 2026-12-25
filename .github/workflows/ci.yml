@@ -34,7 +34,8 @@ jobs:
         run: make check-trusted
 
   # The same three functions and specs, verified with Verus (Z3) instead of
-  # Aeneas + Lean: verus/lib.rs, and verus/demo.rs with the original bugs.
+  # Aeneas + Lean, on the shipped src/ itself, and verus/demo.rs with the
+  # original bugs.
   verus:
     name: Verus verification
     runs-on: ubuntu-latest

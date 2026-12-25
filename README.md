@@ -135,17 +135,17 @@ counterexample.
 
 ## Aeneas vs Verus
 
-`verus/lib.rs` has the same three functions and the same specs, verified
-with Verus. `verus/demo.rs` has the original buggy code under those specs.
+Verus proves the same three functions, with the same specs, on
+`src/lib.rs` itself. `verus/demo.rs` has the original buggy code under
+those specs.
 Both run in CI as their own job, next to the Lean one.
 
 **How they differ.** Aeneas reads the unmodified crate, translates it into
 Lean, and you prove the specs in separate files with tactics. Verus checks
 Rust written inside `verus! { … }`: specs (`requires`/`ensures`), loop
 invariants and proof hints are annotations on the code, and Z3 proves them.
-Here the Verus version of these three functions is a copy of
-`src/lib.rs`, and nothing checks that the copy stays in sync. `IntervalSet`
-(below) avoids that: it is annotated in place, in `src/interval_set.rs`.
+In a normal build the macro erases them, so one file serves cargo, Charon
+and Verus, as `src/interval_set.rs` (below) does too.
 
 **Same bugs, found by both.** `make verus-demo`:
 
@@ -163,7 +163,7 @@ Lean reports `⊢ ∀ i < ↑mid, ↑(↑a)[i]! < ↑x`. Verus reports
 the one that fails.
 
 **Concurrency: only Verus.** Aeneas translates sequential, safe Rust; it
-has no model of threads or locks. `verus/concurrent.rs` shares one sorted
+has no model of threads or locks. `src/concurrent.rs` (Verus only) shares one sorted
 `Vec` between threads behind `vstd::rwlock::RwLock`, whose lock carries an
 invariant: the vector is sorted (and below a size cap). Verus checks the
 invariant at every `release_write` and assumes it at every acquire, so
@@ -350,7 +350,7 @@ specs themselves, run in CI with the proofs:
 | | Uniqueness | Spec tests |
 |---|---|---|
 | Lean | `lean/Playground/SpecChecks.lean`: three theorems, also in the axiom check | `example`s about `Sorted`, `IsLowerBound` and the `insert_sorted` postcondition |
-| Verus | `verus/spec_checks.rs`: three proof functions | `assert`s on `seq![…]` values |
+| Verus | `src/spec_checks.rs`: three proof functions | `assert`s on `seq![…]` values |
 | Flux | — | `flux/src/contract.rs`: `isqrt` on two inputs and `lower_bound` on `[3, 3, 3]`, proved from the specs alone |
 | Gobra | `go/sorted/spec_checks.go`: two ghost lemmas | calls such as `r := LowerBound(a, 3)` then `assert r == 0`, proved from the contract alone |
 | Perennial | — | `perennial/FvEval/Proof/SpecChecks.lean`: triples for calls on fixed inputs, proved by `wp_apply` of the spec alone |
@@ -397,7 +397,7 @@ loop invariants; each proof step is a one-line call to a lemma in
 everything that is not executable code, so `cargo` and Charon see plain
 Rust (`vstd` is a dependency only for the macro). Imports and modules used
 only by the proofs are behind `#[cfg(verus_keep_ghost)]`, which only Verus
-sets. `make verus` checks `src/lib.rs` as well as `verus/lib.rs`.
+sets. `make verus` checks `src/lib.rs`, and with it every module of `src/`.
 
 The demo version (`demo/src/interval_set.rs`) does not merge a range that
 starts exactly where the inserted one ends. Inserting `[5, 10)` then
@@ -620,9 +620,8 @@ lean/Playground/Spec.lean        specs and proofs
 lean/PlaygroundBuggy/…           generated from demo/, plus the failing proof attempt
 lean/Playground/SpecChecks.lean  checks on the specs: uniqueness, spec tests
 lean/CheckAxioms.lean            the axiom check run by `make verify`
-verus/lib.rs                     the same functions and specs, verified with Verus
-verus/concurrent.rs              threads sharing the sorted Vec behind a lock with an invariant
-verus/spec_checks.rs             checks on the Verus specs
+src/concurrent.rs                Verus only: threads sharing the sorted Vec behind a lock with an invariant
+src/spec_checks.rs               Verus only: checks on the Verus specs
 verus/demo.rs                    the original buggy code under the Verus specs, and a racy insert
 flux/src/lib.rs                  Flux: the shipped src/lib.rs as a module, and its detached specs…
 flux/src/specs.rs                …those that flux/demo shares

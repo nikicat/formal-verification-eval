@@ -545,7 +545,7 @@ def interval_set.IntervalSet.Insts.CoreDefaultDefault {T : Type _}
 }
 
 /-- [playground::isqrt]: loop body 0:
-    Source: 'src/lib.rs', lines 22:4-29:5
+    Source: 'src/lib.rs', lines 54:4-69:5
     Visibility: public -/
 @[rust_loop_body]
 def isqrt_loop.body
@@ -565,7 +565,7 @@ def isqrt_loop.body
   else ok (done lo)
 
 /-- [playground::isqrt]: loop 0:
-    Source: 'src/lib.rs', lines 22:4-29:5
+    Source: 'src/lib.rs', lines 54:4-69:5
     Visibility: public -/
 @[rust_loop]
 def isqrt_loop
@@ -575,14 +575,14 @@ def isqrt_loop
     (lo, hi)
 
 /-- [playground::isqrt]:
-    Source: 'src/lib.rs', lines 19:0-31:1
+    Source: 'src/lib.rs', lines 46:0-71:1
     Visibility: public -/
 @[reducible]
 def isqrt (n : Std.U32) : Result Std.U32 := do
   isqrt_loop n 0#u32 n
 
 /-- [playground::lower_bound]: loop body 0:
-    Source: 'src/lib.rs', lines 1:0-55:1
+    Source: 'src/lib.rs', lines 1:0-107:1
     Visibility: public -/
 @[rust_loop_body]
 def lower_bound_loop.body
@@ -617,7 +617,7 @@ def lower_bound_loop.body
   else ok (done lo)
 
 /-- [playground::lower_bound]: loop 0:
-    Source: 'src/lib.rs', lines 1:0-55:1
+    Source: 'src/lib.rs', lines 1:0-107:1
     Visibility: public -/
 @[rust_loop]
 def lower_bound_loop
@@ -629,14 +629,14 @@ def lower_bound_loop
     (lo, hi)
 
 /-- [playground::lower_bound]:
-    Source: 'src/lib.rs', lines 37:0-55:1
+    Source: 'src/lib.rs', lines 77:0-107:1
     Visibility: public -/
 def lower_bound (a : Slice Std.U32) (x : Std.U32) : Result Std.Usize := do
   let hi := Slice.len a
   lower_bound_loop a x 0#usize hi
 
 /-- [playground::insert_sorted]: loop body 0:
-    Source: 'src/lib.rs', lines 67:4-70:5
+    Source: 'src/lib.rs', lines 126:4-136:5
     Visibility: public -/
 @[rust_loop_body]
 def insert_sorted_loop.body
@@ -657,7 +657,7 @@ def insert_sorted_loop.body
   else ok (done v)
 
 /-- [playground::insert_sorted]: loop 0:
-    Source: 'src/lib.rs', lines 67:4-70:5
+    Source: 'src/lib.rs', lines 126:4-136:5
     Visibility: public -/
 @[rust_loop]
 def insert_sorted_loop
@@ -669,7 +669,7 @@ def insert_sorted_loop
     (v, i)
 
 /-- [playground::insert_sorted]:
-    Source: 'src/lib.rs', lines 63:0-72:1
+    Source: 'src/lib.rs', lines 115:0-139:1
     Visibility: public -/
 def insert_sorted
   (v : alloc.vec.Vec Std.U32) (x : Std.U32) :

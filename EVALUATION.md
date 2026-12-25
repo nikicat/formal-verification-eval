@@ -59,6 +59,19 @@ measurements, as of December 2026; the verdict across languages is in
 | Messages point at | Lean goals about the generated code | lines of the Rust source | lines of the Go source | Lean goals about the generated code |
 | Problems with the tool | setup (OCaml, nightly Rust, matching versions), solved by the prebuilt releases | one breaking syntax change (`final(v)` for `&mut` results) | 8+: crashes, a solver regression, a flaky proof, a docs mismatch | 4, each worked around in the proof (below) |
 
+**On the shipped file** (task T72gpj). The Verus proofs of the three
+functions were first about a copy, `verus/lib.rs`, that nothing compared
+with `src/lib.rs`, and it had drifted: its `insert_sorted` wrote
+`v.set(i, prev)` and `lower_bound(v.as_slice(), x)` where the shipped one
+writes `v[i] = v[i - 1]` and `lower_bound(v, x)`. The specs, invariants
+and proof hints now sit on `src/lib.rs` inside `verus! { ... }`, as on
+`src/interval_set.rs`, and the copy is gone. Verus took the shipped code
+as written, at the first run, with the same 100 obligations as the file
+and its copy together. The Lean extraction changed only in its source
+positions, and the proofs built unchanged. The spec checks and the
+threaded sample, which are Verus only, moved to `src/spec_checks.rs` and
+`src/concurrent.rs`, behind `#[cfg(verus_keep_ghost)]`.
+
 ## A type with invariants: `IntervalSet`
 
 `src/interval_set.rs` keeps a set of values of any `T: Ord + Copy` as
@@ -1411,7 +1424,7 @@ tools, Gobra most of it).
   keep passing whatever happens to the contract. Lean and Verus now have
   contract tests too (`isqrt_contract_131072`, `isqrt_contract_max` and
   `lower_bound_contract_first_copy` in `SpecChecks.lean`; their
-  counterparts in `verus/spec_checks.rs`), about 75 lines with comments, and the
+  counterparts in `src/spec_checks.rs`), about 75 lines with comments, and the
   rerun caught all eight weakenings. Perennial's
   (`perennial/FvEval/Proof/SpecChecks.lean`) call the function by
   `wp_apply` of its spec alone, never unfolding the code, and caught its
