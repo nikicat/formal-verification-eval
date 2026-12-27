@@ -238,6 +238,20 @@ func LemmaReduceAlgebra(q, qinv, t, tr, m, s, b, c, u0 integer) {
 	assert s == (t/R)*R+tr+(tr*b)*R-tr-(c*q)*R
 }
 
+// Reduce's result, stated about r itself, so that the postcondition's term
+// (r·R) mod q is the one proved here: s = u·R ≡ t (mod q), and r is u, or
+// u - q when u >= q.
+ghost
+requires 0 < q && s == u*4294967296 && s%q == t%q && 0 <= u && u < 2*q
+requires (u < q && r == u) || (q <= u && r == u-q)
+ensures 0 <= r && r < q && (r*4294967296)%q == t%q
+decreases
+func LemmaReduceResult(q, t, s, u, r integer) {
+	if q <= u {
+		LemmaSameMod(s, r*4294967296, 4294967296, q)
+	}
+}
+
 // A multiple of b leaves no remainder.
 ghost
 requires 0 <= k && 0 < b
@@ -262,8 +276,10 @@ func (m Montgomery) Reduce(t uint64) (r uint32) {
 	u := uint32(s / 0x100000000)
 	//@ LemmaReduce(integer(m.q), integer(m.qinv), integer(t), integer(k), integer(s), integer(u))
 	if u >= m.q {
-		//@ LemmaSameMod(integer(u)*4294967296, (integer(u)-integer(m.q))*4294967296, 4294967296, integer(m.q))
-		return u - m.q
+		r = u - m.q
+	} else {
+		r = u
 	}
-	return u
+	//@ LemmaReduceResult(integer(m.q), integer(t), integer(s), integer(u), integer(r))
+	return r
 }

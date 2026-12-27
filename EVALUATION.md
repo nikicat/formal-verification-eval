@@ -352,10 +352,10 @@ planted bugs.
 | | Barrett | Montgomery |
 |---|---|---|
 | Result | proved | proved |
-| Proof and specs (no comments or blanks; the Go is ~20 and ~35) | ~135 lines | ~170 lines |
+| Proof and specs (no comments or blanks; the Go is ~20 and ~35) | ~135 lines | ~180 lines |
 | Iterations | many runs: two whole-package runs stopped after 10 and 14 minutes, then one function at a time | ~4 runs |
 | Check time | 20 s for the package (both files); ~10–30 s for one function | |
-| Planted bug | found: `NewBarrett`'s postcondition (the invariant `m·q ≤ 2³²`) fails, in 9 s | found only with a time limit: Z3 never refutes the goal, and Gobra runs forever |
+| Planted bug | found: `NewBarrett`'s postcondition (the invariant `m·q ≤ 2³²`) fails, in 9 s with Z3 4.16.0; with Z3 5.5.0, in about two runs in three, a timeout instead (below) | found only with a time limit: Z3 never refutes the goal, and Gobra runs forever |
 
 - **The proof follows Verus's, with less help from the tool.** Every congruence is a written-out multiplier (`q·x = 1 + a·M`),
   as in the Dafny proof of the TypeScript port, and every nonlinear step is
@@ -386,6 +386,44 @@ planted bugs.
   proved times out on every try. The demo, whose three-step Montgomery
   must time out, gets one 60 s try, and `make gobra-demo-check` two
   attempts: a goal that should fail at once also, rarely, times out.
+- **Z3 crashes, so Gobra now runs with Z3 5.5.0.** On GitHub's runners
+  the Z3 4.16.0 of the Gobra image segfaulted on the demo's Montgomery goal
+  in 3 of 33 runs (PR #29), and Boogie reported the goal "inconclusive", so
+  `make gobra-demo-check` failed (PR #27). The goal Gobra emits differs a
+  little from run to run; one of ten captured here crashes Z3 4.16.0 every
+  time, on arm64 too. A debug build puts the crash in the nonlinear
+  solver's levelwise projection: it sorts algebraic numbers with
+  `std::sort`, whose comparator refines the numbers as it compares them,
+  and its unguarded insertion pass reads past the start of the array (Z3
+  issue #9991, fixed in 5.0.0 by PR #10001). Turning the projection off
+  (`nlsat.lws=false`) ends the crash but slows correct proofs past the
+  limit (`LemmaNewtonAlgebra` timed out on three seeds). `make gobra` mounts
+  the Z3 of `go/z3-version` over the image's (`scripts/z3-setup.sh`).
+- **Z3 5.5.0 needed one proof reworked.** `Montgomery.Reduce` proved in 2
+  of 12 trials (3 captured goals × 4 seeds, 60 s each); the rest ran out
+  the limit. Its branches returned `u` and `u - q` after lemmas about
+  `(u·R) mod q` and `((u - q)·R) mod q`, while the postcondition is about
+  `(r·R) mod q`: equal terms only through the linear equation `r = u - q`,
+  an equality Z3 4.16.0 propagated and 5.5.0 mostly does not. Bisecting
+  with `assume false` misled: the goal's text changes from run to run, so
+  one run says little. Now `Reduce` sets `r` in both branches and calls one
+  lemma, `LemmaReduceResult`, whose postcondition is about `r` itself:
+  12 of 12 trials, 0.2 s on average. Keeping the Go as it was, with the
+  lemma about a ghost copy of `u - m.q`, gave 4 and 5 of 12: the proof
+  needed the code's own variable. The goose translation changed with the
+  code, and Perennial's proof of `Reduce` went through unchanged. Turning off Z3's nonlinear engines one
+  at a time instead (Gröbner, Horner, NRA, order, tangents) left it at 1 to
+  4 of 12. The rest of `go/sorted` and `go/arith` proves in ~50 s, as
+  with 4.16.0, with no retries in three runs.
+- **With Z3 5.5.0 the demo's Barrett bug is usually a timeout.** Boogie,
+  after the first failing assertion, asks Z3 again for the others. On
+  `NewBarrett`'s false goal Z3 5.5.0 neither refutes it nor gives up
+  ("incomplete quantifiers", which Boogie reports as the error) within
+  60 s in 8 to 9 of 12 trials; 4.16.0 gave up in under a second in 3 of 4.
+  Stating `m·q` as `a - a mod q` did not change that. So
+  `make gobra-demo-check` takes either the error at its line or a timeout
+  of `NewBarrett`, as it takes a timeout of `NewMontgomery`, and still
+  fails on a timeout anywhere else.
 - **One lemma was most of the tail.** `go/sorted`'s division lemma
   (`LemmaDiv`, `q·m ≤ n < q·m + m`) took 37 s, 63 s or under 1 s, by Z3
   seed, and over 15 minutes in one parallel run. Stated with the

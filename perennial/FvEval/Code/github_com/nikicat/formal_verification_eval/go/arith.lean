@@ -275,7 +275,7 @@ noncomputable def NewMontgomery.impl [GooseExts] [GoGlobalContext] : val :=
     @ ensures (integer(r)*4294967296)%integer(m.q) == integer(t)%integer(m.q)
     @ decreases
 
-    go: montgomery.go:258:21 -/
+    go: montgomery.go:272:21 -/
 noncomputable def Montgomery.Reduce.impl [GooseExts] [GoGlobalContext] : val :=
   (LamV "m"
   (Lam "t"
@@ -296,7 +296,7 @@ noncomputable def Montgomery.Reduce.impl [GooseExts] [GoGlobalContext] : val :=
   (Let "u" (App (Val (GoInstruction (GoAlloc go.uint32))) (App (Val (GoInstruction (GoZeroVal go.uint32))) (Val #())))
   (App (App (Val exceptionSeq) (Lam BAnon
   (App (App (Val exceptionSeq) (Lam BAnon
-  (Let "$r0" (App (Val (GoInstruction (GoLoad go.uint32))) (Var "u"))
+  (Let "$r0" (App (Val (GoInstruction (GoLoad go.uint32))) (Var "r"))
   (App (App (Val exceptionSeq) (Lam BAnon
   (App (Val doReturn)
   (Val #()))))
@@ -304,13 +304,11 @@ noncomputable def Montgomery.Reduce.impl [GooseExts] [GoGlobalContext] : val :=
   (App (Val (GoInstruction (GoStore go.uint32))) (Pair (Var "$res0") (Var "$r0"))))))))
   (If (App (Val (GoInstruction (Convert go.untypedBool go.bool))) (App (Val (GoInstruction (GoOp GoGe go.uint32))) (Pair (App (Val (GoInstruction (GoLoad go.uint32))) (Var "u")) (App (Val (GoInstruction (GoLoad go.uint32))) (App (Val (GoInstruction (StructFieldRef Montgomery.ty go!"q"))) (Var "m"))))))
   (Let "$r0" (App (Val (GoInstruction (GoOp GoSub go.uint32))) (Pair (App (Val (GoInstruction (GoLoad go.uint32))) (Var "u")) (App (Val (GoInstruction (GoLoad go.uint32))) (App (Val (GoInstruction (StructFieldRef Montgomery.ty go!"q"))) (Var "m")))))
-  (App (App (Val exceptionSeq) (Lam BAnon
-  (App (Val doReturn)
-  (Val #()))))
   (App (Val doExecute)
-  (App (Val (GoInstruction (GoStore go.uint32))) (Pair (Var "$res0") (Var "$r0"))))))
+  (App (Val (GoInstruction (GoStore go.uint32))) (Pair (Var "r") (Var "$r0")))))
+  (Let "$r0" (App (Val (GoInstruction (GoLoad go.uint32))) (Var "u"))
   (App (Val doExecute)
-  (Val #()))))))
+  (App (Val (GoInstruction (GoStore go.uint32))) (Pair (Var "r") (Var "$r0")))))))))
   (App (Val doExecute)
   (App (Val (GoInstruction (GoStore go.uint32))) (Pair (Var "u") (Var "$r0")))))))))
   (App (Val doExecute)

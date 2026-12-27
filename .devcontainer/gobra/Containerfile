@@ -1,5 +1,5 @@
-# Gobra for amd64 and arm64: the published image's gobra.jar, which is JVM bytecode, with the Boogie and
-# Z3 that image ships, built for this architecture. The published image, which the Makefile pins, is
+# Gobra for amd64 and arm64: the published image's gobra.jar, which is JVM bytecode, with the Boogie
+# that image ships, built for this architecture, and the Z3 of go/z3-version. The published image, which the Makefile pins, is
 # amd64 only. Each stage names its platform, since podman 5.4 builds every stage for the first one's.
 FROM --platform=linux/amd64 ghcr.io/viperproject/gobra@sha256:5e96431b06c2e6209aa767df9153bb4cf8b2620598598f1d7d3f3a74c09c14f9 AS published
 
@@ -20,16 +20,19 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl unzip openjdk-21-jre-headless \
  && rm -rf /var/lib/apt/lists/*
 
-# Z3 at the published image's version, 4.16.0. Its only arm64 Linux build is the Python package's.
-ARG Z3_WHEEL_amd64=f6/e6/98741b086b6e01630a55db1fbda596949f738204aac14ef35e64a9526ccb/z3_solver-4.16.0.0-py3-none-manylinux_2_27_x86_64.whl
-ARG Z3_SHA256_amd64=afae2551f795670f0522cfce82132d129c408a2694adff71eb01ba0f2ece44f9
-ARG Z3_WHEEL_arm64=e7/2e/295d467c7c796c01337bff790dbedc28cf279f9d365ed64aa9f8ca6b2ba1/z3_solver-4.16.0.0-py3-none-manylinux_2_38_aarch64.whl
-ARG Z3_SHA256_arm64=358648c3b5ef82b9ec9a25711cf4fc498c7881f03a9f4a2ea6ffa9304ca65d94
+# Z3 5.5.0, as in go/z3-version and go/z3.sha256, which `make gobra` mounts over this one anyway; the
+# published image ships 4.16.0, whose nonlinear solver can segfault (EVALUATION.md, "Z3 crashes"). Its
+# only arm64 Linux build that runs on this glibc is the Python package's.
+ARG Z3=5.5.0
+ARG Z3_WHEEL_amd64=z3_solver-5.5.0.0-py3-none-manylinux_2_27_x86_64.whl
+ARG Z3_SHA256_amd64=fd14a8733748c4e5a6f8aa458ab592753436c97ee0900a17bcfd6f618bc7d060
+ARG Z3_WHEEL_arm64=z3_solver-5.5.0.0-py3-none-manylinux_2_38_aarch64.whl
+ARG Z3_SHA256_arm64=c5b8e9128dc835a341ab603541e8439af2c8643ee90900f77dc37e8edd6442f4
 ENV Z3_EXE=/usr/bin/z3
 RUN set -e; arch=$(dpkg --print-architecture); \
-    eval curl -fsSLo /tmp/z3.whl \"https://files.pythonhosted.org/packages/\$Z3_WHEEL_$arch\"; \
+    eval curl -fsSLo /tmp/z3.whl \"https://github.com/Z3Prover/z3/releases/download/z3-$Z3/\$Z3_WHEEL_$arch\"; \
     eval echo \"\$Z3_SHA256_$arch  /tmp/z3.whl\" | sha256sum -c -; \
-    unzip -q -j /tmp/z3.whl z3_solver-4.16.0.0.data/data/bin/z3 -d /usr/bin; chmod 755 "$Z3_EXE"; rm /tmp/z3.whl; \
+    unzip -q -j /tmp/z3.whl "z3_solver-$Z3.0.data/data/bin/z3" -d /usr/bin; chmod 755 "$Z3_EXE"; rm /tmp/z3.whl; \
     "$Z3_EXE" --version
 
 # .NET's runtime, for Boogie, which runs on it although it targets .NET Core 3.1 (DOTNET_ROLL_FORWARD)

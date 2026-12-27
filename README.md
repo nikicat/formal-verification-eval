@@ -262,7 +262,7 @@ operation on machine integers is checked.
 | `hi` starts at `len - 1`, empty slice | `Loop invariant might not be established. Assertion lo <= hi` |
 | `hi` starts at `len - 1` | `Loop invariant might not be established. Assertion x <= a[i]` |
 | insert with a stale position | `Fold might fail. Assertion s.data[i] <= s.data[j]` (the lock invariant, at the second `Unlock`) |
-| Barrett: `m` rounded up | `Postcondition might not hold` (`NewBarrett`: the invariant `m·q ≤ 2³²`) |
+| Barrett: `m` rounded up | `Postcondition might not hold` (`NewBarrett`: the invariant `m·q ≤ 2³²`), or, in about two runs in three with Z3 5.5.0, a timeout of `NewBarrett` |
 | Montgomery: three Newton steps | a timeout: Z3 never refutes the goal; Boogie's 60 s limit makes it `Verification of 'NewMontgomery…' timed out` |
 
 On an empty slice, the Rust bug is an underflow panic. In Go, `len(a) - 1`
@@ -695,6 +695,8 @@ go/arith/                        Barrett and Montgomery reduction in Go, verifie
 go/demo/demo.go                  the original buggy code in Go, and a racy insert
 go/demo/arith.go                 their planted bugs: m rounded up, three Newton steps
 scripts/boogie-time-limit.sh     a time limit per goal for Gobra, whose false goals would run forever without it
+go/z3-version, go/z3.sha256      the Z3 Gobra runs with (5.5.0; the image's 4.16.0 can segfault)
+scripts/z3-setup.sh              installs it (make gobra-z3; make gobra does)
 go/demo/race/main.go             the race, reproduced with goroutines
 go/pbt/pbt.go                    the Go specs as rapid properties, with two generators each
 go/pbt/pbt_test.go               runs them against the fixed code
