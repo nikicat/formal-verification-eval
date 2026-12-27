@@ -691,7 +691,7 @@ contracts name and the tests run. Three tools check this one file:
 |---|---|---|---|---|
 | Result | proved: `valid` is kept, `insertRange` adds exactly `[a, b)`, `removeRange` removes exactly `[a, b)`, `contains` is exactly membership | proved: the same contracts | refused the code as written; accepted it after a 21-line rewrite (`ts/pdd`): no refusal in its report, and its trust gate passed | no violation in any of the 64 reachable sets |
 | What it covers | integer bounds, any number of ranges, in LemmaScript's model of JavaScript (below) | the same; Dafny also checks every array read is in range | as LemmaScript (Lean), on its pinned `lsc` 0.6.19 and Lean 4.34, plus its checks that the TypeScript keeps to what the model translates faithfully | bounds 0..6, every order of inserts and removes, real JavaScript semantics |
-| Hand-written | 40 `//@` lines in the TypeScript; ~190 lines of Lean lemmas and ~250 of proof (~100 and ~165 before `removeRange`) | the same `//@` lines, a 3-line helper (below), ~140 lines of Dafny: 5 short lemmas, the membership witnesses, and `removeRange`'s case analysis (~67 before) | the rewrite (14 lines added, 7 changed); the Lean proof adjusted to `lsc` 0.6.19 (~75 lines, mostly renamed hypotheses), the lemmas unchanged | a 24-line model, no proof |
+| Hand-written | 40 `//@` lines in the TypeScript; ~190 lines of Lean lemmas and ~250 of proof (~100 and ~165 before `removeRange`) | the same `//@` lines, a 3-line helper (below), ~160 lines of Dafny: 5 short lemmas, the membership witnesses, and `removeRange`'s case analysis (~67 before) | the rewrite (14 lines added, 7 changed); the Lean proof adjusted to `lsc` 0.6.19 (~75 lines, mostly renamed hypotheses), the lemmas unchanged | a 24-line model, no proof |
 | Check time | ~20 s from clean with Mathlib cached, ~2 s after a change | ~8 s (~3 s before `removeRange`) | ~10 s for its report, ~40 s for its trust gate (a Lean build and an axiom audit); ~5 min to set up from scratch | ~7 s |
 | Planted bug (a range touching on the right is not merged) | found: the proof breaks where it must show the next range starts after `b` | found: one error, at the same step (`ValidFromIntro`'s precondition) | — | found: a two-step trace, `insert(1,2)` then `insert(0,1)` |
 | Trusted | `lsc`'s translation and its model of JavaScript, Velvet's VC generator, the Lean kernel | `lsc`'s translation and model, Dafny, Boogie and Z3 | as LemmaScript, minus what its checks exclude | the TypeScript → TLA+ translation, the TLC port, the bounds |
@@ -712,6 +712,13 @@ contracts name and the tests run. Three tools check this one file:
   the solver, and the Lean proof had to unfold it in two places.
   Running both backends on one file means writing contracts that suit
   both.
+- **One step held on Z3's luck.** `insertRange`'s call to
+  `ValidFromIntro` left Z3 to index into `s[0..i] + [Range(lo, hi)] +
+  s[j..]` and split the cases around the merged range. It passed with
+  Dafny's default seed, locally every time, but failed once on GitHub's
+  runners (PR #31), and locally with 1 of 64 other seeds. Spelling out
+  `r`'s three parts and the two seams (`s[i-1]` ends before `lo`, `s[j]`
+  starts after `hi`), ~20 lines, made it pass on all 64.
 
 - **LemmaScript's Lean model is not JavaScript.** Its documentation says
   so, and the proof inherits three gaps:
