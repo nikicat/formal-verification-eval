@@ -108,7 +108,7 @@ jobs:
       # Installs Lean, caches .lake, and runs `lake build`: Perennial itself
       # (about 13 minutes when not cached), then the proofs.
       - name: Proofs
-        uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
+        uses: leanprover/lean-action@841eaf6e2f0625d0822542fb7d8c2ebde453927c # v1.8.0
         with:
           lake-package-directory: perennial
       - name: Generated Lean matches the Go code
@@ -160,7 +160,7 @@ jobs:
       # Installs Lean, fetches Mathlib's build cache, caches .lake, and runs
       # `lake build`: this is the step that checks the proofs.
       - name: Proofs
-        uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
+        uses: leanprover/lean-action@841eaf6e2f0625d0822542fb7d8c2ebde453927c # v1.8.0
         with:
           lake-package-directory: lean
       - name: No sorry, standard axioms only
@@ -210,7 +210,7 @@ jobs:
       # Installs Lean, fetches Mathlib's build cache, caches .lake, and runs
       # `lake build`: this is the step that checks the proofs.
       - name: Proofs
-        uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
+        uses: leanprover/lean-action@841eaf6e2f0625d0822542fb7d8c2ebde453927c # v1.8.0
         with:
           lake-package-directory: ts
       - name: Tests, generated Lean is fresh, no sorry, tla-ts model
