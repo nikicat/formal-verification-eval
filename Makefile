@@ -275,28 +275,24 @@ gobra: gobra-z3
 	$(GOBRA) -p /work/arith
 
 # Expected to fail: one error per bug (the four original ones, a race, and
-# Barrett's rounded-up m), plus a timeout for the three-step Montgomery.
+# Barrett's rounded-up m, or its timeout), plus, usually, a timeout for the
+# three-step Montgomery.
 gobra-demo: gobra-z3
 	-$(GOBRA_DEMO) -p /work/demo 2>&1 | grep -P -A1 "$(GOBRA_ERRORS)|$(GOBRA_TIMEOUT)"
 	cd go && go run ./demo/race
 
-# Seven findings: an error at its line for each of the five bugs of
-# demo.go; for Barrett's, the error at its line or a timeout of NewBarrett
-# (with Z3 5, Z3 neither refutes nor gives up on that false nonlinear goal
-# within the limit in about two runs in three); and a timeout of the
-# three-step NewMontgomery. A timeout anywhere else fails the check. Two
-# attempts: a goal that should fail at once sometimes takes longer than
-# the limit instead (see scripts/boogie-time-limit.sh).
-GOBRA_DEMO_FINDINGS := 7
+# One finding per planted bug, each where it belongs: an error at its line
+# for each of the five errors of demo.go's bugs; and for Barrett's rounded-up
+# m and the three-step NewMontgomery, an error in the function or a timeout
+# of it (Z3 5 refutes, gives up on or runs past the limit on those false
+# nonlinear goals, by run and by machine). Anything else fails the check
+# (scripts/gobra-demo-check.sh). Two attempts: a goal that should fail at
+# once sometimes takes longer than the limit instead (see
+# scripts/boogie-time-limit.sh).
+GOBRA_DEMO_ERRORS := 5
 gobra-demo-check: gobra-z3
 	@for try in 1 2; do \
-	  out=$$($(GOBRA_DEMO) -p /work/demo 2>&1); \
-	  n=$$(printf '%s\n' "$$out" | grep -c -P '$(GOBRA_ERRORS)'); \
-	  t=$$(printf '%s\n' "$$out" | grep -c -P "^stdin.bpl.*$(GOBRA_TIMEOUT)"); \
-	  m=$$(printf '%s\n' "$$out" | grep -c -P "^stdin.bpl.*Verification of 'NewMontgomery_"); \
-	  echo "gobra demo: $$n errors and $$t timeouts (expected $(GOBRA_DEMO_FINDINGS) in all, one of them NewMontgomery's timeout)"; \
-	  test $$((n + t)) -eq $(GOBRA_DEMO_FINDINGS) && test "$$m" -eq 1 && exit 0; \
-	  printf '%s\n' "$$out" | grep -E 'timed out after|Boogie program verifier finished' | sort -u | sed 's/^/  /'; \
+	  $(GOBRA_DEMO) -p /work/demo 2>&1 | scripts/gobra-demo-check.sh $(GOBRA_DEMO_ERRORS) && exit 0; \
 	done; exit 1
 
 # Goose and Perennial (perennial/). The first `lake build` builds Perennial

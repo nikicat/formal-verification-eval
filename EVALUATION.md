@@ -355,7 +355,7 @@ planted bugs.
 | Proof and specs (no comments or blanks; the Go is ~20 and ~35) | ~135 lines | ~180 lines |
 | Iterations | many runs: two whole-package runs stopped after 10 and 14 minutes, then one function at a time | ~4 runs |
 | Check time | 20 s for the package (both files); ~10–30 s for one function | |
-| Planted bug | found: `NewBarrett`'s postcondition (the invariant `m·q ≤ 2³²`) fails, in 9 s with Z3 4.16.0; with Z3 5.5.0, in about two runs in three, a timeout instead (below) | found only with a time limit: Z3 never refutes the goal, and Gobra runs forever |
+| Planted bug | found: `NewBarrett`'s postcondition (the invariant `m·q ≤ 2³²`) fails, in 9 s with Z3 4.16.0; with Z3 5.5.0, in about two runs in three, a timeout instead (below) | found only with a time limit: Z3 does not refute the goal, and Gobra runs forever; with Z3 5.5.0 on GitHub's runners, at times, an error in `NewMontgomery` instead (below) |
 
 - **The proof follows Verus's, with less help from the tool.** Every congruence is a written-out multiplier (`q·x = 1 + a·M`),
   as in the Dafny proof of the TypeScript port, and every nonlinear step is
@@ -384,7 +384,7 @@ planted bugs.
   at random. So `make gobra` gives each goal 120 s and reruns a run that
   timed out with another Z3 seed, up to 3 times; a goal that cannot be
   proved times out on every try. The demo, whose three-step Montgomery
-  must time out, gets one 60 s try, and `make gobra-demo-check` two
+  usually times out, gets one 60 s try, and `make gobra-demo-check` two
   attempts: a goal that should fail at once also, rarely, times out.
 - **Z3 crashes, so Gobra now runs with Z3 5.5.0.** On GitHub's runners
   the Z3 4.16.0 of the Gobra image segfaulted on the demo's Montgomery goal
@@ -422,8 +422,13 @@ planted bugs.
   60 s in 8 to 9 of 12 trials; 4.16.0 gave up in under a second in 3 of 4.
   Stating `m·q` as `a - a mod q` did not change that. So
   `make gobra-demo-check` takes either the error at its line or a timeout
-  of `NewBarrett`, as it takes a timeout of `NewMontgomery`, and still
-  fails on a timeout anywhere else.
+  of `NewBarrett`. `NewMontgomery` went the other way: on the first CI run
+  after the merge (January 2027), Z3 5.5.0 ended its goal within 60 s, in
+  both attempts, and Boogie reported an error in the function where the
+  check wanted a timeout; here on arm64 it has always timed out. So for
+  both functions the check (`scripts/gobra-demo-check.sh`) takes one
+  finding, an error inside the function or a timeout of it, and fails on
+  any other error or timeout, or on a second finding in either function.
 - **One lemma was most of the tail.** `go/sorted`'s division lemma
   (`LemmaDiv`, `q·m ≤ n < q·m + m`) took 37 s, 63 s or under 1 s, by Z3
   seed, and over 15 minutes in one parallel run. Stated with the
