@@ -18,6 +18,7 @@
 #
 # Gobra (Go), on go/ (see README, "Go: Gobra"):
 #   make gobra        Go tests (with -race), then verify go/sorted and go/arith
+#   make gobra-z3     install the Z3 that go/z3-version names, which Gobra runs with
 #   make gobra-demo   go/demo, the buggy code and a racy insert: expected to fail
 #
 # Property-based testing (see README, "Property-based testing"):
@@ -69,7 +70,7 @@ export PATH := $(HOME)/.elan/bin:$(PATH)
 LAKE := cd lean && lake
 
 .PHONY: flux flux-setup flux-demo flux-demo-check all test extract verify demo check-fresh demo-check verus verus-demo verus-demo-check ts-db ts-db-stop ts-db-check \
-  gobra gobra-demo gobra-demo-check goose-tools goose-gen goose goose-demo goose-demo-check model differential differential-demo differential-demo-check check-trusted spec-mutations report-page pbt-demo plausible-demo go-pbt-demo \
+  gobra gobra-z3 gobra-demo gobra-demo-check goose-tools goose-gen goose goose-demo goose-demo-check model differential differential-demo differential-demo-check check-trusted spec-mutations report-page pbt-demo plausible-demo go-pbt-demo \
   loom loom-demo-check spsc-demo reservations-loom reservations-stress ts-setup ts ts-demo ts-demo-check \
   blood-setup blood-fetch blood blood-demo blood-demo-check
 
@@ -243,8 +244,8 @@ CONTAINER ?= docker
 GOBRA_IMAGE ?= ghcr.io/viperproject/gobra@sha256:5e96431b06c2e6209aa767df9153bb4cf8b2620598598f1d7d3f3a74c09c14f9
 # --backend CARBON: Gobra's default backend (Silicon) times out on Isqrt:
 # it forces Z3's legacy arithmetic solver, which regressed in the Z3 4.16.0
-# of v26.09 (see README). --noStreamErrors: with Carbon, errors are printed
-# only at the end.
+# of v26.09 (see README); not retried with Z3 5. --noStreamErrors: with
+# Carbon, errors are printed only at the end.
 GOBRA_FLAGS := --overflow --backend CARBON --noStreamErrors \
   --projectRoot /work -m github.com/nikicat/formal-verification-eval/go -I /work
 # A time limit per goal, with retries (see scripts/boogie-time-limit.sh):
@@ -252,38 +253,50 @@ GOBRA_FLAGS := --overflow --backend CARBON --noStreamErrors \
 # as an internal error that names the function ("Verification of
 # 'F_..._F' timed out"), with no line. The demo has a goal that must time
 # out, so it gets one shorter try.
+# The image's Z3 4.16.0 segfaults on some nonlinear goals (EVALUATION.md,
+# "Z3 crashes"), so the Z3 of go/z3-version is mounted over it.
+GOBRA_Z3_HOME ?= $(HOME)/.local/share/z3/$(shell cat go/z3-version)
 GOBRA_RUN = $(CONTAINER) run --rm -v $(CURDIR)/go:/work:Z \
   -v $(CURDIR)/scripts/boogie-time-limit.sh:/boogie-time-limit.sh:Z \
+  -v $(GOBRA_Z3_HOME)/z3:/usr/bin/z3:Z \
   -e BOOGIE_TIME_LIMIT=$(1) -e BOOGIE_TRIES=$(2) $(GOBRA_IMAGE) \
   $(GOBRA_FLAGS) --boogieExe /boogie-time-limit.sh
 GOBRA := $(call GOBRA_RUN,120,3)
 GOBRA_DEMO := $(call GOBRA_RUN,60,1)
 GOBRA_ERRORS := ERROR viper.gobra.Gobra - \t<
-GOBRA_TIMEOUT := Verification of 'NewMontgomery_[0-9a-f]*_F' timed out
+GOBRA_TIMEOUT := Verification of '(NewMontgomery|NewBarrett)_[0-9a-f]*_F' timed out
 
-gobra:
+gobra-z3:
+	Z3_HOME=$(GOBRA_Z3_HOME) scripts/z3-setup.sh
+
+gobra: gobra-z3
 	cd go && go vet ./... && go test -race ./...
 	$(GOBRA) -p /work/sorted
 	$(GOBRA) -p /work/arith
 
 # Expected to fail: one error per bug (the four original ones, a race, and
 # Barrett's rounded-up m), plus a timeout for the three-step Montgomery.
-gobra-demo:
+gobra-demo: gobra-z3
 	-$(GOBRA_DEMO) -p /work/demo 2>&1 | grep -P -A1 "$(GOBRA_ERRORS)|$(GOBRA_TIMEOUT)"
 	cd go && go run ./demo/race
 
-GOBRA_DEMO_BUGS := 6
-# Two attempts: a goal that should fail at once sometimes takes longer than
-# the limit instead (see scripts/boogie-time-limit.sh), and is then counted
-# as a timeout rather than as its error.
-gobra-demo-check:
+# Seven findings: an error at its line for each of the five bugs of
+# demo.go; for Barrett's, the error at its line or a timeout of NewBarrett
+# (with Z3 5, Z3 neither refutes nor gives up on that false nonlinear goal
+# within the limit in about two runs in three); and a timeout of the
+# three-step NewMontgomery. A timeout anywhere else fails the check. Two
+# attempts: a goal that should fail at once sometimes takes longer than
+# the limit instead (see scripts/boogie-time-limit.sh).
+GOBRA_DEMO_FINDINGS := 7
+gobra-demo-check: gobra-z3
 	@for try in 1 2; do \
 	  out=$$($(GOBRA_DEMO) -p /work/demo 2>&1); \
 	  n=$$(printf '%s\n' "$$out" | grep -c -P '$(GOBRA_ERRORS)'); \
 	  t=$$(printf '%s\n' "$$out" | grep -c -P "^stdin.bpl.*$(GOBRA_TIMEOUT)"); \
-	  echo "gobra demo: $$n errors (expected $(GOBRA_DEMO_BUGS)), $$t timeout (expected 1)"; \
-	  test "$$n" -eq $(GOBRA_DEMO_BUGS) && test "$$t" -eq 1 && exit 0; \
-	  printf '%s\n' "$$out" | grep -E 'NewMontgomery|Boogie program verifier finished' | sed 's/^/  /'; \
+	  m=$$(printf '%s\n' "$$out" | grep -c -P "^stdin.bpl.*Verification of 'NewMontgomery_"); \
+	  echo "gobra demo: $$n errors and $$t timeouts (expected $(GOBRA_DEMO_FINDINGS) in all, one of them NewMontgomery's timeout)"; \
+	  test $$((n + t)) -eq $(GOBRA_DEMO_FINDINGS) && test "$$m" -eq 1 && exit 0; \
+	  printf '%s\n' "$$out" | grep -E 'timed out after|Boogie program verifier finished' | sort -u | sed 's/^/  /'; \
 	done; exit 1
 
 # Goose and Perennial (perennial/). The first `lake build` builds Perennial

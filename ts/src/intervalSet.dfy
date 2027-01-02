@@ -147,6 +147,34 @@ method insertRange(s: seq<Range>, a: int, b: int) returns (res: seq<Range>)
     j := (j + 1);
   }
   ghost var r := (s[0..i] + [Range(lo, hi)]) + s[j..];
+  // ValidFromIntro's preconditions, range by range: r is s before i, the
+  // merged range at i, and s shifted by j - i - 1 after it. Left to Z3, the
+  // indexing into the concatenation failed on some seeds.
+  assert |r| == i + 1 + (|s| - j);
+  assert lo <= a && b <= hi;
+  assert forall k :: 0 <= k < i ==> r[k] == s[k];
+  assert r[i] == Range(lo, hi);
+  assert forall k :: i < k < |r| ==> r[k] == s[k - i - 1 + j];
+  forall k | 0 <= k < |r| ensures r[k].lo < r[k].hi {
+    if k > i { assert r[k] == s[k - i - 1 + j]; }
+  }
+  forall k | 0 <= k && k + 1 < |r| ensures r[k].hi < r[k + 1].lo {
+    if k + 1 < i {
+      assert r[k] == s[k] && r[k + 1] == s[k + 1];
+    } else if k + 1 == i {
+      // s[i - 1] ends before a, and before s[i], which starts no later than lo.
+      assert r[k] == s[i - 1];
+      assert s[i - 1].hi < a;
+      if i < j { assert s[i - 1].hi < s[i].lo; }
+    } else if k == i {
+      // s[j] starts after b, and after s[j - 1], which ends no later than hi.
+      assert r[k + 1] == s[j];
+      assert b < s[j].lo;
+      if i < j { assert s[j - 1].hi < s[j].lo; }
+    } else {
+      assert r[k] == s[k - i - 1 + j] && r[k + 1] == s[k - i + j];
+    }
+  }
   ValidFromIntro(r, 0);
   forall x: int ensures mem(r, x) <==> (mem(s, x) || ((a <= x) && (x < b))) {
     MemFromIff(r, 0, x);

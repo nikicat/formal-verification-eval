@@ -352,10 +352,10 @@ planted bugs.
 | | Barrett | Montgomery |
 |---|---|---|
 | Result | proved | proved |
-| Proof and specs (no comments or blanks; the Go is ~20 and ~35) | ~135 lines | ~170 lines |
+| Proof and specs (no comments or blanks; the Go is ~20 and ~35) | ~135 lines | ~180 lines |
 | Iterations | many runs: two whole-package runs stopped after 10 and 14 minutes, then one function at a time | ~4 runs |
 | Check time | 20 s for the package (both files); ~10–30 s for one function | |
-| Planted bug | found: `NewBarrett`'s postcondition (the invariant `m·q ≤ 2³²`) fails, in 9 s | found only with a time limit: Z3 never refutes the goal, and Gobra runs forever |
+| Planted bug | found: `NewBarrett`'s postcondition (the invariant `m·q ≤ 2³²`) fails, in 9 s with Z3 4.16.0; with Z3 5.5.0, in about two runs in three, a timeout instead (below) | found only with a time limit: Z3 never refutes the goal, and Gobra runs forever |
 
 - **The proof follows Verus's, with less help from the tool.** Every congruence is a written-out multiplier (`q·x = 1 + a·M`),
   as in the Dafny proof of the TypeScript port, and every nonlinear step is
@@ -386,6 +386,44 @@ planted bugs.
   proved times out on every try. The demo, whose three-step Montgomery
   must time out, gets one 60 s try, and `make gobra-demo-check` two
   attempts: a goal that should fail at once also, rarely, times out.
+- **Z3 crashes, so Gobra now runs with Z3 5.5.0.** On GitHub's runners
+  the Z3 4.16.0 of the Gobra image segfaulted on the demo's Montgomery goal
+  in 3 of 33 runs (PR #29), and Boogie reported the goal "inconclusive", so
+  `make gobra-demo-check` failed (PR #27). The goal Gobra emits differs a
+  little from run to run; one of ten captured here crashes Z3 4.16.0 every
+  time, on arm64 too. A debug build puts the crash in the nonlinear
+  solver's levelwise projection: it sorts algebraic numbers with
+  `std::sort`, whose comparator refines the numbers as it compares them,
+  and its unguarded insertion pass reads past the start of the array (Z3
+  issue #9991, fixed in 5.0.0 by PR #10001). Turning the projection off
+  (`nlsat.lws=false`) ends the crash but slows correct proofs past the
+  limit (`LemmaNewtonAlgebra` timed out on three seeds). `make gobra` mounts
+  the Z3 of `go/z3-version` over the image's (`scripts/z3-setup.sh`).
+- **Z3 5.5.0 needed one proof reworked.** `Montgomery.Reduce` proved in 2
+  of 12 trials (3 captured goals × 4 seeds, 60 s each); the rest ran out
+  the limit. Its branches returned `u` and `u - q` after lemmas about
+  `(u·R) mod q` and `((u - q)·R) mod q`, while the postcondition is about
+  `(r·R) mod q`: equal terms only through the linear equation `r = u - q`,
+  an equality Z3 4.16.0 propagated and 5.5.0 mostly does not. Bisecting
+  with `assume false` misled: the goal's text changes from run to run, so
+  one run says little. Now `Reduce` sets `r` in both branches and calls one
+  lemma, `LemmaReduceResult`, whose postcondition is about `r` itself:
+  12 of 12 trials, 0.2 s on average. Keeping the Go as it was, with the
+  lemma about a ghost copy of `u - m.q`, gave 4 and 5 of 12: the proof
+  needed the code's own variable. The goose translation changed with the
+  code, and Perennial's proof of `Reduce` went through unchanged. Turning off Z3's nonlinear engines one
+  at a time instead (Gröbner, Horner, NRA, order, tangents) left it at 1 to
+  4 of 12. The rest of `go/sorted` and `go/arith` proves in ~50 s, as
+  with 4.16.0, with no retries in three runs.
+- **With Z3 5.5.0 the demo's Barrett bug is usually a timeout.** Boogie,
+  after the first failing assertion, asks Z3 again for the others. On
+  `NewBarrett`'s false goal Z3 5.5.0 neither refutes it nor gives up
+  ("incomplete quantifiers", which Boogie reports as the error) within
+  60 s in 8 to 9 of 12 trials; 4.16.0 gave up in under a second in 3 of 4.
+  Stating `m·q` as `a - a mod q` did not change that. So
+  `make gobra-demo-check` takes either the error at its line or a timeout
+  of `NewBarrett`, as it takes a timeout of `NewMontgomery`, and still
+  fails on a timeout anywhere else.
 - **One lemma was most of the tail.** `go/sorted`'s division lemma
   (`LemmaDiv`, `q·m ≤ n < q·m + m`) took 37 s, 63 s or under 1 s, by Z3
   seed, and over 15 minutes in one parallel run. Stated with the
@@ -653,7 +691,7 @@ contracts name and the tests run. Three tools check this one file:
 |---|---|---|---|---|
 | Result | proved: `valid` is kept, `insertRange` adds exactly `[a, b)`, `removeRange` removes exactly `[a, b)`, `contains` is exactly membership | proved: the same contracts | refused the code as written; accepted it after a 21-line rewrite (`ts/pdd`): no refusal in its report, and its trust gate passed | no violation in any of the 64 reachable sets |
 | What it covers | integer bounds, any number of ranges, in LemmaScript's model of JavaScript (below) | the same; Dafny also checks every array read is in range | as LemmaScript (Lean), on its pinned `lsc` 0.6.19 and Lean 4.34, plus its checks that the TypeScript keeps to what the model translates faithfully | bounds 0..6, every order of inserts and removes, real JavaScript semantics |
-| Hand-written | 40 `//@` lines in the TypeScript; ~190 lines of Lean lemmas and ~250 of proof (~100 and ~165 before `removeRange`) | the same `//@` lines, a 3-line helper (below), ~140 lines of Dafny: 5 short lemmas, the membership witnesses, and `removeRange`'s case analysis (~67 before) | the rewrite (14 lines added, 7 changed); the Lean proof adjusted to `lsc` 0.6.19 (~75 lines, mostly renamed hypotheses), the lemmas unchanged | a 24-line model, no proof |
+| Hand-written | 40 `//@` lines in the TypeScript; ~190 lines of Lean lemmas and ~250 of proof (~100 and ~165 before `removeRange`) | the same `//@` lines, a 3-line helper (below), ~160 lines of Dafny: 5 short lemmas, the membership witnesses, and `removeRange`'s case analysis (~67 before) | the rewrite (14 lines added, 7 changed); the Lean proof adjusted to `lsc` 0.6.19 (~75 lines, mostly renamed hypotheses), the lemmas unchanged | a 24-line model, no proof |
 | Check time | ~20 s from clean with Mathlib cached, ~2 s after a change | ~8 s (~3 s before `removeRange`) | ~10 s for its report, ~40 s for its trust gate (a Lean build and an axiom audit); ~5 min to set up from scratch | ~7 s |
 | Planted bug (a range touching on the right is not merged) | found: the proof breaks where it must show the next range starts after `b` | found: one error, at the same step (`ValidFromIntro`'s precondition) | — | found: a two-step trace, `insert(1,2)` then `insert(0,1)` |
 | Trusted | `lsc`'s translation and its model of JavaScript, Velvet's VC generator, the Lean kernel | `lsc`'s translation and model, Dafny, Boogie and Z3 | as LemmaScript, minus what its checks exclude | the TypeScript → TLA+ translation, the TLC port, the bounds |
@@ -674,6 +712,13 @@ contracts name and the tests run. Three tools check this one file:
   the solver, and the Lean proof had to unfold it in two places.
   Running both backends on one file means writing contracts that suit
   both.
+- **One step held on Z3's luck.** `insertRange`'s call to
+  `ValidFromIntro` left Z3 to index into `s[0..i] + [Range(lo, hi)] +
+  s[j..]` and split the cases around the merged range. It passed with
+  Dafny's default seed, locally every time, but failed once on GitHub's
+  runners (PR #31), and locally with 1 of 64 other seeds. Spelling out
+  `r`'s three parts and the two seams (`s[i-1]` ends before `lo`, `s[j]`
+  starts after `hi`), ~20 lines, made it pass on all 64.
 
 - **LemmaScript's Lean model is not JavaScript.** Its documentation says
   so, and the proof inherits three gaps:
